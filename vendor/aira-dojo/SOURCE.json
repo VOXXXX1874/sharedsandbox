@@ -1,0 +1,12 @@
+{
+  "source_repository": "SuperSumanov/aira-dojo-noise-robust",
+  "source_commit": "eeca7a2df9bb76f9a92d06a0bc9644738cf6dc30",
+  "scope": "dojo and aira_core source, configurations and framework tests; source snapshot without Git history",
+  "local_changes": [
+    "Remove private research and development files but keep the neccessary infrastructure.",
+    "Use vendored root and recorded source revision when Git history is absent",
+    "Create self-contained Slurm source snapshots including the separate benchmark package without Git history",
+    "Defer Jupyter image-directory environment lookup until configuration construction so sanitized execution workers can import the kernel client",
+    "Make Slurm account, partition and QoS optional per-launch settings instead of import-time environment requirements; cap the default launcher time at 24 hours"
+  ]
+}

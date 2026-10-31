@@ -1,0 +1,6 @@
+{
+  "source_repository": "openai/mle-bench",
+  "source_commit": "d0f60ad0d3b2287469ac3c8ac9767330c928c980",
+  "scope": "mlebench package and packaged competition definitions/leaderboards; training and test datasets are external",
+  "local_changes": ["Existing data.py diskcache size_limit patch preserved"]
+}

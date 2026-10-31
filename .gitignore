@@ -1,0 +1,12 @@
+.env.local
+assets/*
+runtime/*
+artifacts/*
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+*.sif

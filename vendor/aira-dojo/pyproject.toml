@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aira-dojo"
+version = "0.1.0"
+requires-python = ">=3.11"
+dynamic = ["dependencies"]
+license = {file = "LICENSE"}
+
+[tool.setuptools.dynamic]
+dependencies = {file = "requirements.txt"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+dojo = ["configs/**/*.yaml", "tasks/mlebench/**/*.txt", "ui/*.css", "core/**/*.js", "core/**/*.html"]

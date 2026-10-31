@@ -1,0 +1,159 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# All rights reserved.
+#
+# This source code is licensed under the license found in the
+# LICENSE file in the root directory of this source tree.
+
+Bootstrap: docker
+From: nvidia/cuda:12.4.1-base-ubuntu22.04
+
+%labels
+    Maintainer "Karen Hambardzumyan <mahnerak@meta.com>"
+    Description "An (maximal / minimal ) apptainer image for AI Agents"
+
+%environment
+    # Set any permanent environment variables here
+    export HOME=/root
+    export CONDAHOME=/opt/conda
+    export PATH=$CONDAHOME/bin:$PATH
+    export TQDM_DISABLE=1
+    export PYTHONWARNINGS="ignore"
+
+%files
+    build-openssh.sh /opt/build-openssh.sh
+    entrypoint.sh /opt/entrypoint.sh
+    pip.requirements.txt /opt/pip.requirements.txt
+
+%post
+    set -x  # Enable debugging output
+    # Install basic packages
+    apt-get update && \
+    apt-get install -y \
+        wget zsh vim tmux htop git \
+        build-essential \
+        openssl \
+        libssl-dev \
+        libpam0g-dev \
+        libwrap0-dev \
+        libselinux1-dev \
+        pkg-config \
+        --no-install-recommends && \
+    apt-get clean && rm -rf /var/lib/apt/lists/* && \
+    echo "Basic packages installed"
+    # Set environment variables for build phase
+    export HOME=/root
+    export CONDAHOME=/opt/conda
+    mkdir -p "$HOME/.ssh"
+    # Install Miniforge (conda) and create environment
+    wget -P /tmp "https://github.com/conda-forge/miniforge/releases/download/25.1.1-0/Miniforge3-25.1.1-0-Linux-x86_64.sh" && \
+    bash /tmp/Miniforge3-25.1.1-0-Linux-x86_64.sh -b -p "$CONDAHOME" && \
+    rm /tmp/Miniforge3-25.1.1-0-Linux-x86_64.sh && \
+    echo "Miniforge installed"
+    # Ensure conda/mamba commands are accessible
+    export PATH="$CONDAHOME/bin:$PATH" && \
+    echo "PATH set"
+
+    # ========================================================
+    # 针对 Mac 模拟层优化的 Conda/Mamba 核心安装段落
+    # ========================================================
+
+    # 1. 强行限制下载并发为 1，防止 Mac 跨架构模拟时死锁或数据截断
+    export MAMBA_CONCURRENT_DOWNLOADS=1
+    # Docker Desktop on macOS has no NVIDIA driver, so Conda cannot discover
+    # the __cuda virtual package by itself. Without this override RAPIDS may
+    # silently select its cuda11 build even though the base image is CUDA 12.4.
+    export CONDA_OVERRIDE_CUDA=12.4
+
+    # 2. Solve the native Conda stack as one transaction. PyTorch/torchvision
+    # are deliberately excluded: Conda torchvision 0.20.1 requires an older
+    # ffmpeg/zlib ABI that is incompatible with the RAPIDS 25.02 solution.
+    mamba install -y \
+        -c rapidsai -c conda-forge -c nvidia -c pytorch \
+        xorg-libx11 \
+        "faiss-gpu=1.12.0=*cuda12.4*" \
+        "rapids=25.02=*cuda12*" \
+        cuda-version=12.4 \
+        implicit "implicit-proc=*=gpu" \
+        numpy=1.26.4 \
+        pandas=2.1.4 \
+        scipy=1.11.4 \
+        xarray=2024.11.0 \
+        mapclassify=2.8.1
+
+    # Verify build variants rather than trusting only the public versions.
+    python -c 'import json, subprocess; packages = {p["name"]: p for p in json.loads(subprocess.check_output(["conda", "list", "--json"]))}; print("RAPIDS build:", packages["rapids"]["build_string"]); print("FAISS build:", packages["faiss-gpu"]["build_string"]); assert "cuda12" in packages["rapids"]["build_string"]; assert "cuda12.4" in packages["faiss-gpu"]["build_string"]'
+
+    # 3. 清理 Conda 缓存，为 Pip CUDA wheels 腾出空间
+    conda clean --all -y
+
+    # ========================================================
+
+    pip install -U pip
+
+    # Install the official, mutually compatible CUDA 12.4 wheels. Keeping
+    # these outside the Conda solve avoids the torchvision ffmpeg/zlib ABI
+    # conflict with RAPIDS.
+    pip install \
+        --index-url https://download.pytorch.org/whl/cu124 \
+        torch==2.5.1 \
+        torchvision==0.20.1
+
+    python -c 'import torch, torchvision; from torchvision.extension import _has_ops; print("Wheel torch:", torch.__version__); print("Wheel torchvision:", torchvision.__version__); print("Wheel built CUDA:", torch.version.cuda); assert _has_ops(), "torchvision native ops are unavailable"; assert torch.__version__ == "2.5.1+cu124"; assert torchvision.__version__ == "0.20.1+cu124"; assert torch.version.cuda == "12.4"'
+
+    pip install \
+        jupyter \
+        ipython \
+        jupyterlab \
+        matplotlib \
+        pandas \
+        scikit-learn \
+        seaborn \
+        transformers \
+        jupyter-kernel-gateway
+
+    pip install -r /opt/pip.requirements.txt
+
+    # Ensure the broad requirements transaction did not replace the cu124 pair.
+    python -c 'import torch, torchvision; from torchvision.extension import _has_ops; print("Final torch:", torch.__version__); print("Final torchvision:", torchvision.__version__); print("Final built CUDA:", torch.version.cuda); assert _has_ops(), "torchvision native ops are unavailable"; assert torch.__version__.split("+")[0] == "2.5.1"; assert torchvision.__version__.split("+")[0] == "0.20.1"; assert torch.version.cuda == "12.4"'
+
+    # -----------------------------------------------------
+    # 4. Build / configure OpenSSH inside the container
+    #    (Copies and runs your script)
+    # -----------------------------------------------------
+
+    mkdir -p /custom
+    cd /custom
+    bash /opt/build-openssh.sh
+    cd /root
+
+    # -----------------------------------------------------
+    # 5. Generate SSH keys and configure sshd
+    # -----------------------------------------------------
+    mkdir -p $HOME/.ssh
+    ssh-keygen -t rsa -N "" -f "$HOME/.ssh/id_rsa" && \
+    cat "$HOME/.ssh/id_rsa.pub" >> "$HOME/.ssh/authorized_keys" && \
+    chmod 600 "$HOME/.ssh/authorized_keys"
+
+    # Update sshd_config
+    echo > /etc/sshd_config
+    echo "UsePrivilegeSeparation no" >> /etc/sshd_config
+    echo "Port 17022" >> /etc/sshd_config
+    echo "PidFile /tmp/sshd.pid" >> /etc/sshd_config
+    echo "AuthorizedKeysFile .ssh/authorized_keys" >> /etc/sshd_config
+    echo "PasswordAuthentication no" >> /etc/sshd_config
+    echo "HostKey $HOME/.ssh/id_rsa" >> /etc/sshd_config
+    echo "PermitRootLogin yes" >> /etc/sshd_config
+
+    mkdir -p /inputs
+    mkdir -p /outputs
+
+    # # Make entrypoint script executable
+    chmod +x /opt/entrypoint.sh
+
+# %runscript
+#     # This is what runs when you do: apptainer run container.sif
+#     exec /bin/bash /opt/entrypoint.sh
+
+# %startscript
+#     # This is what runs when you do: apptainer start container.sif
+#     exec /bin/bash /opt/entrypoint.sh
