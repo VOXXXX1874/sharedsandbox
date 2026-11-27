@@ -157,5 +157,10 @@ bash scripts/run_window.sh "$LABEL" "$EXPERIMENT/workload/manifest.json" "$EXPER
 实验矩阵、复现参数和结果分析分别保留在 [Blackwell 报告](docs/findings/FIXED_WORKLOAD_SCHEDULING.md)
 与 [3090 报告](docs/findings/RTX3090_SCHEDULING.md)，不再提供一键配对编排入口。
 
+期末真实 Dojo 并发搜索已完成 20 窗口、80 个搜索、240 次候选执行；三类负载、固定 4 槽强基线、
+互补组第二 seed 及时间—质量权衡见 [真实搜索报告](docs/findings/REAL_SEARCH_SCHEDULING.md)。
+扩展的三小时互补组对照完成 48 个搜索、536 次候选执行，结果与质量异常见
+[长窗口报告](docs/findings/LONG_COMPLEMENT_SEARCH.md)；仍未证明 agent 优于固定 4 槽强基线。
+
 **主要结论：饱和的纯 GPU 负载继续共置收益有限，混合负载有互补空间；已知类别的交错基线可接近或优于 agent，
 明确容量语义能修正部分 agent 行为，但尚未证明 agent 相对强规则的稳定优势。**

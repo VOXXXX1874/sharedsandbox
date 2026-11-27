@@ -109,10 +109,11 @@ class DeploymentTests(unittest.TestCase):
                            "MODEL_ID": "different/model", "MODEL_REVISION": "", "VLLM_REASONING_PARSER": "",
                            "VLLM_MAX_MODEL_LEN": "8192", "VLLM_MAX_NUM_SEQS": "1",
                            "VLLM_GPU_MEMORY_UTILIZATION": "0.75", "VLLM_KV_CACHE_DTYPE": "auto",
+                           "VLLM_CUDA_COMPAT": "0",
                            "CAPTURE": str(root / "arguments.json")}
             for custom in (True, False):
                 if not custom:
-                    environment.update({"MODEL_REVISION": "pinned", "VLLM_REASONING_PARSER": "qwen3"})
+                    environment.update({"MODEL_REVISION": "pinned", "VLLM_REASONING_PARSER": "qwen3", "VLLM_CUDA_COMPAT": "1"})
                 result = subprocess.run(["bash", "deploy/model_step.sh"], cwd=root, env=environment,
                                         text=True, capture_output=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -124,3 +125,4 @@ class DeploymentTests(unittest.TestCase):
                 self.assertEqual("--revision" in arguments, not custom)
                 self.assertEqual("--reasoning-parser" in arguments, not custom)
                 self.assertIn("CUDA_VISIBLE_DEVICES=GPU-selected", arguments)
+                self.assertEqual("LD_LIBRARY_PATH=/usr/local/cuda/compat:/.singularity.d/libs" in arguments, not custom)

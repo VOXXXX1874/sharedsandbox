@@ -5,7 +5,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from ..data_preview import PREVIEW_CODE
 
@@ -43,6 +43,14 @@ class DojoAdapterTests(unittest.TestCase):
         self.assertEqual(request["artifacts"], ["data_preview.txt"])
         self.assertEqual(request["metadata"]["purpose"], "data_preview")
 
+    def test_queue_and_client_wait_use_search_budget_not_candidate_limit(self):
+        self.interpreter.deadline = 2500
+        self.interpreter.timeout = 240
+        with patch("sharedsandbox.dojo_adapter.time.time", return_value=1000):
+            self.interpreter.run("pass")
+        self.assertEqual(self.client.submit.call_args.kwargs["queue_timeout_seconds"], 1500)
+        self.assertEqual(self.client.wait.call_args.kwargs["timeout"], 1560)
+
     def test_wait_failure_cancels_the_existing_execution(self):
         self.client.wait.side_effect = TimeoutError("lost response")
         with self.assertRaisesRegex(TimeoutError, "lost response"):
@@ -50,6 +58,18 @@ class DojoAdapterTests(unittest.TestCase):
         self.client.cancel.assert_called_once_with("execution-one")
         self.assertIsNone(self.interpreter.active_execution)
         self.assertIsNone(self.interpreter.last_result)
+
+    def test_oom_fallback_retries_identical_candidate_once(self):
+        self.client.wait.side_effect = [{"state": "failed", "oom_fallback": True},
+                                        {"state": "failed", "oom_fallback": True, "artifacts": {}}]
+        output = self.interpreter.run("print('same code')")
+        self.assertEqual(output.exit_code, 1)
+        self.assertEqual(self.client.submit.call_count, 2)
+        first, second = [call.kwargs for call in self.client.submit.call_args_list]
+        self.assertEqual(first["code"], second["code"])
+        self.assertEqual(first["candidate_id"], second["candidate_id"])
+        self.assertEqual(second["attempt_id"], "oom-retry")
+        self.assertEqual(second["metadata"]["retry_of"], "execution-one")
 
     def test_failed_candidate_returns_explicit_feedback(self):
         self.client.wait.return_value = {"state": "timed_out", "term_out": [], "artifacts": {}}

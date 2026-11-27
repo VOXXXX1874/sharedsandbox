@@ -72,7 +72,7 @@ def reap_children():
             break
 
 
-def clean_descendants(grace_seconds=3, kill_seconds=3):
+def clean_descendants(grace_seconds=3, kill_seconds=30):
     observed = {}
     for sent_signal, budget in ((signal.SIGTERM, grace_seconds), (signal.SIGKILL, kill_seconds)):
         deadline = time.monotonic() + budget

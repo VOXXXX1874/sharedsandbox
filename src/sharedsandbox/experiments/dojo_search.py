@@ -7,6 +7,23 @@ from pathlib import Path
 import time
 
 
+def resource_instructions(task, profile):
+    if profile == "natural":
+        return ""
+    common = ("\nThis is a resource-complementary search workload. No network or pretrained model downloads are available. "
+              "Use one fixed stratified training/validation split instead of five-fold cross-validation for this short budget. "
+              "Print the held-out validation metric, not a training metric. Reserve time to predict all test rows and write submission.csv. ")
+    if task == "aerial-cactus-identification":
+        return common + ("Train a compact PyTorch CNN from scratch on CUDA; do not use a CPU-only feature classifier. "
+                         "Set torch.set_num_threads(1) and DataLoader num_workers=0. "
+                         "Bound training to at most 180 seconds using a wall-clock check and always perform test inference afterwards. ")
+    if task == "jigsaw-toxic-comment-classification-challenge":
+        return common + ("Use a CPU-only sparse text classifier such as hashing or bounded TF-IDF with SGDClassifier or naive Bayes. "
+                         "Do not use CUDA, transformers, pretrained embeddings or dense conversions. "
+                         "Bound feature extraction and fitting so all six target columns finish within the candidate limit. ")
+    raise ValueError("complementary profile supports Cactus and Jigsaw only")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--directory", type=Path, required=True)
@@ -19,6 +36,7 @@ def main():
     parser.add_argument("--model-url", default="http://127.0.0.1:18080/v1")
     parser.add_argument("--pool-url", default="https://localhost:18443")
     parser.add_argument("--data-preview", action="store_true")
+    parser.add_argument("--resource-profile", choices=("natural", "complementary"), default="natural")
     args = parser.parse_args()
     repository = Path(__file__).resolve().parents[3]
     directory = args.directory.resolve()
@@ -64,6 +82,12 @@ def main():
         operator.llm.client.base_url = args.model_url
         operator.llm.generation_kwargs.update({"max_tokens": 8192, "temperature": 0.6,
                                                "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}})
+        if args.resource_profile == "complementary":
+            for name in ("init_user_message_prompt_template", "user_message_prompt_template"):
+                template = getattr(operator, name, None)
+                if template is not None:
+                    template.template = template.template.replace("5-FOLD CROSS-VALIDATION", "FIXED HELD-OUT VALIDATION").replace(
+                        "5-fold cross-validation", "fixed held-out validation")
     cfg.save()
     logger = config_logger(cfg)
     client = PoolClient(args.pool_url, (directory / "tls/token").read_text().strip(), directory / "tls/server.crt")
@@ -74,6 +98,11 @@ def main():
     started = time.time()
     try:
         state, task_info = task.prepare(solver_interpreter=interpreter, eval_interpreter=None)
+        from dojo.core.tasks.constants import TASK_DESCRIPTION
+        task_info[TASK_DESCRIPTION] += (f"\nEach candidate execution has a hard limit of {args.timeout} seconds. "
+                                        "Use a bounded training workload that finishes and writes submission.csv within that limit. "
+                                        "The total search budget also includes queueing and model calls.")
+        task_info[TASK_DESCRIPTION] += resource_instructions(args.task, args.resource_profile)
         solver = PoolGreedy(cfg.solver, task_info=task_info)
         solver.load_checkpoint()
         state, solution, best_node = solver(task, state)

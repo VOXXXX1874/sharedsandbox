@@ -60,11 +60,22 @@ class PoolInterpreter(Interpreter):
                        "artifacts": artifacts, "metadata": {"purpose": purpose}}
             if self.deadline is not None:
                 payload["deadline"] = self.deadline
+                payload["queue_timeout_seconds"] = max(0.01, self.deadline - time.time())
+            def wait_timeout():
+                if self.deadline is None:
+                    return self.timeout * 2 + 60
+                return max(0.01, self.deadline - time.time()) + 60
             started = time.monotonic()
             execution = self.client.submit(**payload)
             self.active_execution = execution["id"]
             try:
-                result = self.client.wait(execution["id"], timeout=self.timeout * 2 + 60)
+                result = self.client.wait(execution["id"], timeout=wait_timeout())
+                if result.get("oom_fallback"):
+                    payload["attempt_id"] = "oom-retry"
+                    payload["metadata"] = {**payload["metadata"], "retry_of": execution["id"]}
+                    execution = self.client.submit(**payload)
+                    self.active_execution = execution["id"]
+                    result = self.client.wait(execution["id"], timeout=wait_timeout())
             except BaseException:
                 self.client.cancel(execution["id"])
                 raise

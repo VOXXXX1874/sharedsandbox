@@ -283,6 +283,9 @@ class Ledger:
                 return
             database.execute("UPDATE executions SET state=?,finished=?,result=? WHERE id=?", (state, time.time(), encode(result), execution_id))
             database.execute("DELETE FROM leases WHERE execution_id=?", (execution_id,))
+            if self.config.mode == "colocated" and result.get("oom_fallback"):
+                database.execute("UPDATE devices SET capacity=1 WHERE uuid=?", (lease["gpu_uuid"],))
+                self.event(database, "oom_fallback", execution_id, {"gpu_uuid": lease["gpu_uuid"], "capacity": 1})
             self.event(database, "finished", execution_id, result)
 
     def quarantine(self, gpu_uuid, reason):

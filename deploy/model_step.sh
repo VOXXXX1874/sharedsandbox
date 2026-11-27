@@ -5,6 +5,10 @@ actual=$("$PYTHON_BIN" -m sharedsandbox.slurm_gpu)
 mkdir -p runtime/model/cache/{vllm,triton,torch}
 "$PYTHON_BIN" -c 'import json,os,sys; from pathlib import Path; Path("runtime/model/step.json").write_text(json.dumps({"job_id":os.environ["SLURM_JOB_ID"],"step_id":os.environ["SLURM_STEP_ID"],"gpu_uuid":sys.argv[1]}))' "$actual"
 model_arguments=()
+container_environment=()
+if [[ "${VLLM_CUDA_COMPAT:-0}" == 1 ]]; then
+  container_environment+=(--env LD_LIBRARY_PATH=/usr/local/cuda/compat:/.singularity.d/libs)
+fi
 if [[ -n "$MODEL_REVISION" ]]; then
   model_arguments+=(--revision "$MODEL_REVISION")
 fi
@@ -12,6 +16,7 @@ if [[ -n "${VLLM_REASONING_PARSER-qwen3}" ]]; then
   model_arguments+=(--reasoning-parser "${VLLM_REASONING_PARSER-qwen3}")
 fi
 exec singularity exec --nv --cleanenv \
+  "${container_environment[@]}" \
   --env VLLM_WORKER_MULTIPROC_METHOD=spawn \
   --env VLLM_CACHE_ROOT="$PROJECT_ROOT/runtime/model/cache/vllm" \
   --env TRITON_HOME="$PROJECT_ROOT/runtime/model/cache/triton" \

@@ -25,6 +25,12 @@ bash scripts/probe_model.sh
 | `VLLM_KV_CACHE_DTYPE` | KV cache 类型 | 必须与所用模型、镜像和硬件兼容 |
 | `VLLM_MAX_NUM_SEQS` | 最大活跃序列数 | 与上下文、可用显存共同决定可运行配置 |
 | `VLLM_REASONING_PARSER` | reasoning 解析方式 | 随模型核对，空字符串表示不传此参数 |
+| `VLLM_CUDA_COMPAT` | 默认 0；设为 1 时优先使用镜像内 `/usr/local/cuda/compat` | 仅在实际 GPU 张量探针证明可用后启用，不全局覆盖驱动库 |
+
+2026-11-24 在 `projgpu39` 上发现当前 v0.29.0 镜像是 PyTorch 2.13.0+cu130，
+默认注入的宿主驱动只报告 CUDA 12.8，导致模型初始化失败。该节点已通过镜像内兼容库的 GPU 张量探针；
+本轮使用 `VLLM_CUDA_COMPAT=1 bash scripts/serve_model.sh`。其他节点/镜像不可直接外推，
+也不要修改训练镜像或系统驱动来修复模型服务。
 
 更换模型时同步更新模型 ID、该模型自己的 revision 和服务别名；不要沿用旧模型的 commit。
 `MODEL_REVISION=""` 会省略 revision 参数，但正式实验应固定所选模型的 revision。

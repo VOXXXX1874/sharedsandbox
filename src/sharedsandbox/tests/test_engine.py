@@ -107,6 +107,20 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(record["state"], "cancelled")
         self.assertTrue(record["result"]["cleanup_verified"])
 
+    def test_cuda_oom_reduces_capacity_after_verified_cleanup(self):
+        execution_id = self.submit("raise RuntimeError('CUDA out of memory')")
+        record = self.wait(execution_id)
+        self.assertEqual(record["state"], "failed")
+        self.assertTrue(record["result"]["oom_fallback"])
+        self.assertEqual(self.ledger.snapshot()["devices"][0]["capacity"], 1)
+
+    def test_other_failure_does_not_reduce_capacity(self):
+        execution_id = self.submit("raise MemoryError('host allocation failed')")
+        record = self.wait(execution_id)
+        self.assertEqual(record["state"], "failed")
+        self.assertNotIn("oom_fallback", record["result"])
+        self.assertEqual(self.ledger.snapshot()["devices"][0]["capacity"], 2)
+
     def test_restart_rejoins_worker_without_duplicate_dispatch(self):
         execution_id = self.submit("import time\nfrom pathlib import Path\ntime.sleep(1)\nPath('submission.csv').write_text('once')")
         self.wait(execution_id, {"running"})

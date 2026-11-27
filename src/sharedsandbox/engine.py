@@ -144,6 +144,18 @@ class Engine:
             if result_path.exists():
                 result = json.loads(result_path.read_text())
                 result["attempt_directory"] = str(directory)
+                if self.config.mode == "colocated" and result.get("state") == "failed" and result.get("cleanup_verified"):
+                    output_path = directory / "stdout.log"
+                    output = "\n".join(result.get("term_out", []))
+                    if output_path.exists():
+                        with output_path.open("rb") as stream:
+                            stream.seek(0, 2)
+                            stream.seek(max(0, stream.tell() - 65536))
+                            output += stream.read().decode(errors="replace")
+                    gpu_oom = any(marker in output.lower() for marker in
+                                  ("cuda out of memory", "cuda error: out of memory", "torch.outofmemoryerror", "cuda_error_out_of_memory"))
+                    if gpu_oom:
+                        result["oom_fallback"] = True
                 self.ledger.finish(execution_id, result)
                 self.children.pop(execution_id, None)
                 if self.ledger.get(execution_id)["state"] == "cleanup_failed":
