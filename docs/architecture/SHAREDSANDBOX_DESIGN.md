@@ -30,6 +30,8 @@ Dojo 或固定负载客户端
 
 ## 调度与安全边界
 
+固定容量、OOM 降级重试、agent 可见信息与决策频率的具体流程见 [调度行为说明](SCHEDULING_BEHAVIOR.md)。
+
 固定策略由账本选择可执行候选；agent 策略由 `observations.py` 组织代码、反馈、预算和资源观测，
 `model_policy.py` 异步请求模型，`admission_guard.py` 校验结构化容量与准入动作，再由同一租约链执行。
 模型的建议不直接启动进程。`hardware.py`、`telemetry.py` 记录宿主和 GPU 资源供决策与分析使用。

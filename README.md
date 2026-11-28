@@ -161,6 +161,8 @@ bash scripts/run_window.sh "$LABEL" "$EXPERIMENT/workload/manifest.json" "$EXPER
 互补组第二 seed 及时间—质量权衡见 [真实搜索报告](docs/findings/REAL_SEARCH_SCHEDULING.md)。
 扩展的三小时互补组对照完成 48 个搜索、536 次候选执行，结果与质量异常见
 [长窗口报告](docs/findings/LONG_COMPLEMENT_SEARCH.md)；仍未证明 agent 优于固定 4 槽强基线。
+八槽上限的三类自然负载扩展完成六个三小时级窗口、96 个搜索，结果与删失、CPU 绑定差异见
+[八槽自然负载报告](docs/findings/LONG_NATURAL_SEARCH.md)；agent 能超过四并发，但未表现出相对固定 8 槽的稳定优势。
 
 **主要结论：饱和的纯 GPU 负载继续共置收益有限，混合负载有互补空间；已知类别的交错基线可接近或优于 agent，
 明确容量语义能修正部分 agent 行为，但尚未证明 agent 相对强规则的稳定优势。**
