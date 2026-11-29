@@ -12,5 +12,5 @@ if [[ "${IN_CURRENT_SLURM_STEP:-0}" == 1 ]]; then
   exec "$PYTHON_BIN" -m sharedsandbox.within_step --gpu "${POOL_DEVICE:?}" --cpus "${POOL_CPU_IDS:?}" "$PYTHON_BIN" "$PROJECT_ROOT/deploy/start_pool.py" "$directory" "$mode"
 fi
 exec /usr/bin/env -u SLURM_GPUS_PER_NODE srun --jobid="$ALLOCATION" --exclusive \
-  --ntasks=1 --cpus-per-task="${POOL_CPUS:-5}" --gres=gpu:1 --job-name="sharedsandbox-$mode" \
+  --ntasks=1 --cpus-per-task="${POOL_CPUS:-5}" --gres=gpu:"${POOL_GPUS:-1}" --job-name="sharedsandbox-$mode" \
   "$PYTHON_BIN" "$PROJECT_ROOT/deploy/start_pool.py" "$directory" "$mode"

@@ -30,6 +30,7 @@ def main():
     parser.add_argument("--budget", type=int, default=1500)
     parser.add_argument("--wall-seconds", type=int, default=2400)
     parser.add_argument("--pool-url", default="https://localhost:18443")
+    parser.add_argument("--model-url", default=os.environ.get("MODEL_URL", "http://127.0.0.1:18080/v1"))
     parser.add_argument("--resource-profile", choices=("natural", "complementary"), default="natural")
     args = parser.parse_args()
     if not 0 < args.budget < args.wall_seconds <= 10800 or args.timeout <= 0 or args.steps < 0:
@@ -76,7 +77,7 @@ def main():
             command = [sys.executable, "-m", "sharedsandbox.experiments.dojo_search", "--directory", str(directory),
                        "--output", str(search_output), "--task", task, "--seed", str(args.seed + index),
                        "--steps", str(args.steps), "--timeout", str(args.timeout), "--budget", str(args.budget),
-                       "--pool-url", args.pool_url, "--data-preview"]
+                       "--pool-url", args.pool_url, "--model-url", args.model_url, "--data-preview"]
             command.extend(["--resource-profile", args.resource_profile])
             process = subprocess.Popen(command, stdout=handle, stderr=subprocess.STDOUT, start_new_session=True)
             processes.append(process)

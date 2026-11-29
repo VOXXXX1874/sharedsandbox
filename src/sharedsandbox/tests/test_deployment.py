@@ -14,6 +14,26 @@ from sharedsandbox.experiments import window
 
 
 class DeploymentTests(unittest.TestCase):
+    def test_multigpu_pool_uses_remote_model_and_isolated_credentials(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            environment = {"PROJECT_ROOT": str(root), "SLURM_JOB_ID": "123", "SLURM_STEP_ID": "4",
+                           "POOL_PORT": "18443", "MODEL_PORT": "18081", "MODEL_NAME": "test-model",
+                           "POOL_GPUS": "4", "MODEL_URL": "http://gpu35:18081/v1",
+                           "MODEL_TOKEN_FILE": str(root / "private-token")}
+            devices = [f"GPU-device-{ordinal}" for ordinal in range(4)]
+            with patch.dict(os.environ, environment, clear=True), \
+                    patch("sys.argv", ["start_pool.py", str(root), "agent"]), \
+                    patch("sharedsandbox.slurm_gpu.step_gpu_uuids", return_value=devices), \
+                    patch("os.sched_getaffinity", return_value={2, 3, 4, 5}), \
+                    patch("subprocess.check_output", return_value="EndTime=2030-01-01T00:00:00"), \
+                    patch("os.execv"):
+                runpy.run_path(str(PROJECT_ROOT / "deploy/start_pool.py"), run_name="__main__")
+            self.assertEqual(json.loads((root / "config.json").read_text())["gpu_uuids"], devices)
+            agent = json.loads((root / "agent-config.json").read_text())
+            self.assertEqual(agent["model_url"], "http://gpu35:18081/v1")
+            self.assertEqual(agent["token_file"], str(root / "private-token"))
+
     def test_task_client_waits_for_pool_credentials(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

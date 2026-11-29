@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import time
+from urllib.parse import urlsplit
 
 
 def resource_instructions(task, profile):
@@ -33,7 +34,7 @@ def main():
     parser.add_argument("--steps", type=int, default=3, help="candidate iterations after the solver's initial root")
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--budget", type=int, default=1800)
-    parser.add_argument("--model-url", default="http://127.0.0.1:18080/v1")
+    parser.add_argument("--model-url", default=os.environ.get("MODEL_URL", "http://127.0.0.1:18080/v1"))
     parser.add_argument("--pool-url", default="https://localhost:18443")
     parser.add_argument("--data-preview", action="store_true")
     parser.add_argument("--resource-profile", choices=("natural", "complementary"), default="natural")
@@ -44,11 +45,14 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     if any(output.iterdir()):
         raise ValueError("search output directory must be empty")
-    os.environ["PRIMARY_KEY_QWEN3_8_27B"] = (repository / "runtime/model/token").read_text().strip()
+    token_file = Path(os.environ.get("MODEL_TOKEN_FILE", str(repository / "runtime/model/token")))
+    os.environ["PRIMARY_KEY_QWEN3_8_27B"] = token_file.read_text().strip()
     os.environ["HOST_QWEN3_8_27B"] = args.model_url
-    os.environ["NO_PROXY"] = "127.0.0.1,localhost"
-    os.environ["no_proxy"] = "127.0.0.1,localhost"
-    os.environ["HARDWARE"] = "one shared NVIDIA RTX PRO 6000 Blackwell GPU and one CPU thread"
+    proxy_hosts = {"127.0.0.1", "localhost", urlsplit(args.model_url).hostname, urlsplit(args.pool_url).hostname}
+    no_proxy = ",".join(sorted(host for host in proxy_hosts if host))
+    os.environ["NO_PROXY"] = no_proxy
+    os.environ["no_proxy"] = no_proxy
+    os.environ["HARDWARE"] = os.environ.get("SEARCH_HARDWARE", "one shared NVIDIA RTX PRO 6000 Blackwell GPU and one CPU thread")
     os.environ["TIME_LIMIT_SECS"] = str(args.budget)
     os.environ["TIME_LIMIT"] = f"{args.budget} seconds"
     os.environ["STEP_LIMIT"] = str(args.steps + 1)
