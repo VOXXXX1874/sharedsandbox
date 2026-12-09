@@ -10,10 +10,10 @@ from urllib.request import ProxyHandler, Request, build_opener
 from sharedsandbox.processes import atomic_json
 
 
-root = Path(os.environ["PROJECT_ROOT"])
+directory = Path(os.environ.get("MODEL_RUNTIME_DIR", str(Path(os.environ["PROJECT_ROOT"]) / "runtime/model")))
 opener = build_opener(ProxyHandler({}))
 url = f"http://127.0.0.1:{os.environ['MODEL_PORT']}"
-deadline = time.monotonic() + 900
+deadline = time.monotonic() + int(os.environ.get("MODEL_PROBE_TIMEOUT_SECONDS", "900"))
 while True:
     try:
         with opener.open(url + "/health", timeout=5) as response:
@@ -24,7 +24,7 @@ while True:
     if time.monotonic() >= deadline:
         raise TimeoutError("model service did not become healthy")
     time.sleep(5)
-token = (root / "runtime/model/token").read_text().strip()
+token = (directory / "token").read_text().strip()
 prompts = ["What is 17 + 25? Give only the integer.",
            "Write a Python function square(value) returning value * value. Output only Python source, without markdown.",
            'Return a JSON object with keys name (a string) and capacity (integer 2).']
@@ -53,5 +53,5 @@ for index, prompt in enumerate(prompts):
         if not isinstance(value.get("name"), str) or type(value.get("capacity")) is not int or value["capacity"] != 2:
             raise RuntimeError("structured-output probe failed")
     records.append({"prompt": prompt, "choice": choice, "usage": result.get("usage"), "passed": True})
-atomic_json(root / "runtime/model/probes.json", records)
+atomic_json(directory / "probes.json", records)
 print("PASS: arithmetic, Python syntax and structured-output probes")

@@ -54,7 +54,7 @@ def main():
         raise RuntimeError("search window requires a healthy idle pool")
     save_policy(directory, output)
     package = Path(__file__).resolve().parents[1]
-    sources = ("dojo_adapter.py", "dojo_solver.py", "dojo_task.py", "experiments/dojo_search.py", "experiments/search_window.py")
+    sources = ("dojo_adapter.py", "dojo_solver.py", "dojo_task.py", "gateway.py", "experiments/dojo_search.py", "experiments/search_window.py")
     atomic_json(output / "environment.json", {
         "pool_config": json.loads((directory / "config.json").read_text()),
         "model_id": os.environ.get("MODEL_ID"), "model_revision": os.environ.get("MODEL_REVISION"),
@@ -67,6 +67,7 @@ def main():
     searches = []
     unsafe_health = None
     failure = None
+    wall_stopped = set()
     try:
         for index, task in enumerate(args.tasks):
             run_id = f"{output.name}-s{args.seed + index}-{index}"
@@ -97,6 +98,8 @@ def main():
             if process.poll() is None:
                 try:
                     os.killpg(process.pid, signal.SIGTERM)
+                    if unsafe_health is None and failure is None and time.time() - started >= args.wall_seconds:
+                        wall_stopped.add(process.pid)
                 except ProcessLookupError:
                     pass
         for process in processes:
@@ -153,6 +156,7 @@ def main():
                     shutil.copyfile(source, archived / name)
     for search, process in zip(searches, processes):
         search["returncode"] = process.returncode
+        search["wall_stopped"] = process.pid in wall_stopped and process.returncode in (-signal.SIGTERM, -signal.SIGKILL)
         summary_path = output / "searches" / search["run_id"] / "summary.json"
         search["summary"] = json.loads(summary_path.read_text()) if summary_path.exists() else None
     atomic_json(output / "searches.json", searches)
@@ -169,7 +173,11 @@ def main():
     if failure is not None:
         atomic_json(output / "invalid.json", {"reason": f"{type(failure).__name__}: {failure}"})
         raise failure
-    if any(search["returncode"] != 0 for search in searches):
+    if unsafe_health is not None:
+        atomic_json(output / "unsafe_health.json", unsafe_health)
+        raise RuntimeError("pool reported unresolved executions during the window")
+    if any(search["returncode"] != 0 and not search["wall_stopped"] for search in searches):
+        atomic_json(output / "invalid.json", {"reason": "search exited unsuccessfully without reaching the wall limit"})
         raise SystemExit(1)
 
 

@@ -2,13 +2,36 @@
 
 import argparse
 from collections import Counter
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 
 from sharedsandbox.contracts import TERMINAL
 from sharedsandbox.processes import atomic_json
 from sharedsandbox.experiments.analyze_agent_ablation import task_overlap
+from sharedsandbox.experiments.model_lane_metrics import summarize_snapshots
 from sharedsandbox.experiments.scheduling_timeline import summarize_schedule
+
+
+def first_solution_seconds(path, window_started):
+    if not path.exists() or window_started is None:
+        return None
+    records = [json.loads(line) for line in path.read_text().splitlines()]
+    if not records:
+        return None
+
+    def logged_timestamp(record):
+        value = datetime.fromisoformat(record["timestamp"])
+        return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).timestamp()
+
+    root = records[0]
+    discrepancy = root["data"]["creation_time"] - logged_timestamp(root)
+    offset = round(discrepancy / 900) * 900
+    if abs(discrepancy - offset) >= 5:
+        raise ValueError(f"cannot reconcile Dojo journal timestamp: {path}")
+    valid = [logged_timestamp(record) + offset - window_started for record in records
+             if not record["data"]["is_buggy"] and record["data"]["metric"] is not None]
+    return min(valid, default=None)
 
 
 def summarize_search_window(directory):
@@ -43,6 +66,8 @@ def summarize_search_window(directory):
             search["selected_validation_score"] = None
             search["selected_private_score"] = None
         search["valid_nodes"] = len(valid)
+        search["first_solution_seconds"] = first_solution_seconds(
+            journal_path.parent.parent / "json/JOURNAL.jsonl", summary.get("started"))
         search["candidate_nodes"] = sum(bool(node.get("code")) for node in nodes)
         usages = [metric.get("usage", {}) for node in nodes for metric in node.get("operators_metrics", [])]
         search["generator_usage"] = {"calls": len(usages),
@@ -56,7 +81,19 @@ def summarize_search_window(directory):
     configuration = environment["pool_config"]
     policy = ("agent" if configuration["mode"] == "agent" else
               "naive" if configuration["colocated_capacity"] == 1 else "colocate")
-    return {"directory": str(directory), "policy": policy, "tasks": plan["tasks"],
+    metric_paths = [*directory.glob("*-metrics-before.prom"), *directory.glob("*-metrics-after.prom")]
+    model_lanes = None
+    if metric_paths:
+        if len(metric_paths) != 2:
+            raise ValueError(f"expected two model metrics snapshots: {directory}")
+        model_lanes = summarize_snapshots(directory / f"{directory.name}-metrics-before.prom",
+                                          directory / f"{directory.name}-metrics-after.prom")
+    solution_times = sorted(search["first_solution_seconds"] for search in searches
+                            if search["first_solution_seconds"] is not None)
+    return {"directory": str(directory), "policy": policy, "tasks": plan["tasks"], "model_lanes": model_lanes,
+            "solution_discovery_seconds": solution_times,
+            "time_to_ten_seconds": solution_times[9] if len(solution_times) >= 10 else None,
+            "time_to_all_seconds": solution_times[-1] if solution_times and len(solution_times) == len(searches) else None,
             "fixed_capacity": configuration["colocated_capacity"] if policy != "agent" else None,
             "resource_profile": plan.get("resource_profile", "natural"),
             "controls": {name: plan[name] for name in ("seed", "steps", "timeout", "budget", "wall_seconds")},

@@ -66,8 +66,6 @@ def build_command(specification, token, port, binds):
 
 class Gateway:
     def __init__(self, specification, startup_timeout=120):
-        from dojo.core.interpreters.jupyter.base import JupyterConnectionInfo
-
         self.specification = specification
         self.process = None
         self.output_thread = None
@@ -80,12 +78,25 @@ class Gateway:
         runtime = Path(specification["attempt_directory"]) / "runtime"
         for relative in ("jupyter", "tmp"):
             (runtime / relative).mkdir(exist_ok=True)
+        binds = driver_binds(specification["gpu_uuid"])
+        deadline = time.monotonic() + startup_timeout
+        for attempt in range(3):
+            try:
+                self._start(binds, deadline)
+                return
+            except PortCollision:
+                if attempt == 2 or time.monotonic() >= deadline:
+                    raise
+
+    def _start(self, binds, deadline):
+        from dojo.core.interpreters.jupyter.base import JupyterConnectionInfo
+
         token = secrets.token_hex(24)
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
         self.connection_info = JupyterConnectionInfo(host="127.0.0.1", use_https=False, port=port, token=token)
-        command = build_command(specification, token, port, driver_binds(specification["gpu_uuid"]))
+        command = build_command(self.specification, token, port, binds)
         environment = {name: value for name, value in os.environ.items()
                        if name in {"PATH", "LANG", "LC_ALL", "SLURM_JOB_ID", "SLURM_STEP_ID"}}
         self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -101,7 +112,7 @@ class Gateway:
 
         self.output_thread = threading.Thread(target=read_output, daemon=True)
         self.output_thread.start()
-        deadline = time.monotonic() + startup_timeout
+        collision = False
         try:
             while time.monotonic() < deadline:
                 try:
@@ -109,7 +120,10 @@ class Gateway:
                 except queue.Empty:
                     continue
                 if line is None:
+                    if collision:
+                        raise PortCollision("Gateway loopback port was occupied during startup")
                     raise RuntimeError(f"Gateway exited during startup: {self.process.poll()}")
+                collision |= f"The port {port} is already in use" in line
                 if "is available at http://" in line:
                     return
             raise TimeoutError("Gateway startup timed out")
@@ -133,3 +147,7 @@ class Gateway:
             self.output_thread.join(timeout=1)
         if self.process.stdout:
             self.process.stdout.close()
+
+
+class PortCollision(RuntimeError):
+    pass

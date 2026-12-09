@@ -18,7 +18,8 @@ gpu_count = int(os.environ.get("POOL_GPUS", "1"))
 gpu_uuids = [step_gpu_uuid()] if gpu_count == 1 else step_gpu_uuids()
 if gpu_count < 1 or len(gpu_uuids) != gpu_count:
     raise RuntimeError(f"expected {gpu_count} Slurm GPUs, got {len(gpu_uuids)}")
-model_step = repository / "runtime/model/step.json"
+model_directory = Path(os.environ.get("MODEL_RUNTIME_DIR", str(repository / "runtime/model")))
+model_step = model_directory / "step.json"
 if model_step.exists():
     model = json.loads(model_step.read_text())
     if model.get("job_id") == os.environ["SLURM_JOB_ID"] and model.get("gpu_uuid") in gpu_uuids:
@@ -42,9 +43,13 @@ arguments = [sys.executable, "-m", "sharedsandbox", "--config", str(directory / 
 if mode == "agent":
     job = subprocess.check_output(["scontrol", "show", "job", os.environ["SLURM_JOB_ID"]], text=True)
     end_time = next(field.split("=", 1)[1] for field in job.split() if field.startswith("EndTime="))
-    agent = {"model_url": os.environ.get("MODEL_URL", f"http://127.0.0.1:{os.environ['MODEL_PORT']}/v1"),
-             "model": os.environ["MODEL_NAME"],
-             "token_file": os.environ.get("MODEL_TOKEN_FILE", str(repository / "runtime/model/token")),
+    split = os.environ.get("MODEL_LANES") == "split"
+    model_url = os.environ.get("MODEL_URL", f"http://127.0.0.1:{os.environ['MODEL_PORT']}/v1")
+    token_file = os.environ.get("MODEL_TOKEN_FILE", str(model_directory / "token"))
+    if split:
+        model_url = f"http://127.0.0.1:{os.environ.get('SCHEDULER_MODEL_PORT', '18081')}/v1"
+        token_file = str(model_directory / "scheduler/token")
+    agent = {"model_url": model_url, "model": os.environ["MODEL_NAME"], "token_file": token_file,
              "deadline": datetime.fromisoformat(end_time).timestamp() - 180,
              "interval_seconds": float(os.environ.get("POOL_AGENT_INTERVAL_SECONDS", "3")),
              "max_output_tokens": int(os.environ.get("POOL_AGENT_MAX_OUTPUT_TOKENS", "1536")),

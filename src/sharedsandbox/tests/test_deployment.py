@@ -104,6 +104,28 @@ class DeploymentTests(unittest.TestCase):
                 self.assertEqual(agent[name], expected)
             self.assertIn("--agent-config", launch.call_args.args[1])
 
+    def test_split_pool_uses_the_reserved_endpoint_and_token(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            model = root / "model-lanes"
+            model.mkdir()
+            (model / "step.json").write_text(json.dumps({"job_id": "123", "gpu_uuid": "GPU-model"}))
+            environment = {"PROJECT_ROOT": str(root), "SLURM_JOB_ID": "123", "SLURM_STEP_ID": "4",
+                           "POOL_PORT": "18443", "MODEL_PORT": "18080", "MODEL_NAME": "test-model",
+                           "MODEL_URL": "http://127.0.0.1:18080/v1", "MODEL_TOKEN_FILE": str(model / "token"),
+                           "MODEL_LANES": "split", "MODEL_RUNTIME_DIR": str(model), "SCHEDULER_MODEL_PORT": "18161"}
+            with patch.dict(os.environ, environment, clear=True), \
+                    patch("sys.argv", ["start_pool.py", str(root), "agent"]), \
+                    patch("sharedsandbox.slurm_gpu.step_gpu_uuid", return_value="GPU-model") as gpu, \
+                    patch("subprocess.check_output", return_value="EndTime=2030-01-01T00:00:00"), patch("os.execv"):
+                with self.assertRaisesRegex(RuntimeError, "different GPUs"):
+                    runpy.run_path(str(PROJECT_ROOT / "deploy/start_pool.py"), run_name="__main__")
+                gpu.return_value = "GPU-pool"
+                runpy.run_path(str(PROJECT_ROOT / "deploy/start_pool.py"), run_name="__main__")
+            agent = json.loads((root / "agent-config.json").read_text())
+            self.assertEqual(agent["model_url"], "http://127.0.0.1:18161/v1")
+            self.assertEqual(agent["token_file"], str(model / "scheduler/token"))
+
     def test_model_arguments_can_be_changed_without_a_gpu(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

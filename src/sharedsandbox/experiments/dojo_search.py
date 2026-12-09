@@ -45,7 +45,8 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     if any(output.iterdir()):
         raise ValueError("search output directory must be empty")
-    token_file = Path(os.environ.get("MODEL_TOKEN_FILE", str(repository / "runtime/model/token")))
+    model_directory = Path(os.environ.get("MODEL_RUNTIME_DIR", str(repository / "runtime/model")))
+    token_file = Path(os.environ.get("MODEL_TOKEN_FILE", str(model_directory / "token")))
     os.environ["PRIMARY_KEY_QWEN3_8_27B"] = token_file.read_text().strip()
     os.environ["HOST_QWEN3_8_27B"] = args.model_url
     proxy_hosts = {"127.0.0.1", "localhost", urlsplit(args.model_url).hostname, urlsplit(args.pool_url).hostname}

@@ -3,10 +3,20 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from sharedsandbox.experiments.analyze_search import summarize_search_window
+from sharedsandbox.experiments.analyze_search import first_solution_seconds, summarize_search_window
 
 
 class AnalyzeSearchTests(unittest.TestCase):
+    def test_first_solution_uses_scoring_timestamp_and_root_clock_anchor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            journal = Path(temporary) / "JOURNAL.jsonl"
+            records = [{"timestamp": f"2026-12-05T08:00:{seconds:02}",
+                        "data": {"creation_time": 1796428800 - 28800, "is_buggy": buggy, "metric": metric}}
+                       for seconds, buggy, metric in ((0, True, None), (10, True, .7), (20, False, .8))]
+            records[0]["data"]["creation_time"] = 1796428800 - 28800
+            journal.write_text("\n".join(json.dumps(record) for record in records))
+            self.assertEqual(first_solution_seconds(journal, records[0]["data"]["creation_time"]), 20)
+
     def test_selection_uses_validation_score_not_private_score(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
