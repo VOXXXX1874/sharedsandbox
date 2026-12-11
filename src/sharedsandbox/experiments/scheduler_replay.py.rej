@@ -1,0 +1,20 @@
+--- src/sharedsandbox/experiments/scheduler_replay.py
++++ src/sharedsandbox/experiments/scheduler_replay.py
+@@ -14,5 +14,16 @@
+ def fifo(pending, running, now):
+     return pending[0]['id']
+ 
+ 
+-def replay(window, choose=fifo, *, predictor=None, contention=0.0):
++def trace_observations(window):
++    observations = {}
++    for row in window['records']:
++        observed = row['observed']
++        if observed['admitted'] is None or observed['finished'] is None:
++            continue
++        success = float(row['input']['purpose'] == 'candidate' and observed['state'] == 'succeeded')
++        observations[row['input']['id']] = (success, max(1e-6, observed['finished'] - observed['admitted']))
++    return observations
++
++
++def replay(window, choose=fifo, *, predictor=None, trace=None, contention=0.0):
