@@ -1,1 +1,259 @@
+% docs/findings/FINAL_NATURAL_SEARCH.md
 \section{Evaluation}
+\label{sec:evaluation}
+
+With a 170-minute budget on two RTX 4090s, our scheduler produced
+40 valid nodes in the repeat run, up 8.1\% from 37 under
+\mbox{Fixed-8}. Both policies recorded 67 successful
+executions and covered all 16 searches. In the first run of
+the same configuration, 63 successful executions yielded 45
+valid nodes, a gain of 21.6\% over \mbox{Fixed-8}.
+
+\subsection{Search Progress}
+\label{sec:results}
+
+We ran 16 independent searches in parallel, eight on Cactus for image
+classification and eight on Jigsaw for toxic comment
+classification. Each search used feedback from earlier
+candidates to guide its next attempt. \mbox{Fixed-8} assigned
+eight slots to each execution GPU. Our scheduler varied
+the number of slots up to the same limit. Both policies used
+two RTX 3090s for inference. Our scheduler reserved one
+of the eight inference slots for scheduling.
+
+An execution counted as successful if the program exited
+normally and the pool archived its submission.
+A \emph{valid node} also passed submission checks and
+received a metric from AIRA Dojo without an error flag.
+A search counted toward coverage once it produced its first valid node.
+
+\begin{table}[htb]
+  \renewcommand{\arraystretch}{1.52}
+  \caption{Search outcomes for \mbox{Fixed-8} and two runs of the
+  final scheduler. Hourly rates use actual run times.}
+  \label{tab:eval-progress}
+  \centering
+  \normalsize
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrr@{}}
+    \toprule
+    Metric & Fixed-8 & First run & Repeat \\
+    \midrule
+    Valid nodes                 & 37 & 45 & 40 \\
+    Searches covered            & 16/16 & 15/16 & 16/16 \\
+    Successful executions       & 67 & 63 & 67 \\
+    Nodes beyond the first      & 21 & 30 & 24 \\
+    Valid nodes / successes     & 55.2\% & 71.4\% & 59.7\% \\
+    \midrule
+    Valid nodes per hour        & 13.05 & 15.87 & 14.10 \\
+    Successes per hour & 23.62 & 22.22 & 23.62 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+The repeat and \mbox{Fixed-8} each yielded at least one valid
+node in every search (Table~\ref{tab:eval-progress}).
+Beyond those first 16 nodes, the agents obtained 24 more
+in the repeat and 21 under \mbox{Fixed-8}. The share of successful
+executions that yielded a valid node rose from 55.2\%
+to 59.7\%. Both policies averaged 23.62 successful executions
+per hour. The repeat yielded about one additional valid
+node per hour.
+
+\subsection{Results by Task and Configuration}
+
+The gain came from different tasks in the two runs
+(Figure~\ref{fig:eval-nodes}). Relative to \mbox{Fixed-8},
+Cactus yielded nine more valid nodes in the first run and
+Jigsaw yielded four more in the repeat. The other task
+yielded one fewer node in each case. The first run
+covered 15 of 16 searches and gained eight nodes overall.
+The repeat gained three at full coverage.
+
+\begin{figure}[htb]
+  \centering
+  \normalsize
+  \setlength{\unitlength}{0.018\columnwidth}
+  \setlength{\fboxsep}{0pt}
+  \begin{picture}(55,58.5)(0,-5)
+    \put(0,52){\makebox(55,0){%
+      \textcolor[HTML]{194B69}{\rule{9pt}{8pt}} Cactus
+      \qquad \textcolor[HTML]{B7DCD8}{\rule{9pt}{8pt}} Jigsaw}}
+    \newcommand{\nodetick}[1]{%
+      \put(3,#1){\makebox(0,0)[r]{\small #1}}%
+      \put(4,#1){\color[HTML]{CFD9DD}\line(1,0){51}}}
+    \nodetick{0}\nodetick{10}\nodetick{20}\nodetick{30}\nodetick{40}
+    \newcommand{\taskbar}[6]{%
+      \put(#1,0){\colorbox[HTML]{194B69}{\makebox(10,#2){\color{white}#2}}}%
+      \put(#1,#2){\colorbox[HTML]{B7DCD8}{\makebox(10,#3){#3}}}%
+      \put(#1,#4){\makebox(10,4){\textbf{#4}#5}}%
+      \put(#1,-5){\makebox(10,5){\strut #6}}}
+    \taskbar{7.5}{26}{11}{37}{}{Fixed-8}
+    \taskbar{24.5}{35}{10}{45}{\,$(+21.6\%)$}{First run}
+    \taskbar{41.5}{25}{15}{40}{\,$(+8.1\%)$}{Repeat}
+    \put(4,0){\color[HTML]{43535C}\line(1,0){51}}
+  \end{picture}
+  \caption{Valid nodes by task. Percentages give the change
+  in total valid nodes relative to \mbox{Fixed-8}.}
+  \Description{Cactus and Jigsaw contributed 26 and 11 valid
+  nodes under Fixed-8, 35 and 10 in the first run, and 25
+  and 15 in the repeat.}
+  \label{fig:eval-nodes}
+\end{figure}
+
+The initial scheduler used code summaries and batch
+admission, yielding 42 valid nodes across all 16 searches
+($+13.5\%$, Table~\ref{tab:eval-variants}). All five runs
+yielded 40 to 45 valid nodes, above the baseline of 37.
+
+\begin{table}[htb]
+  \renewcommand{\arraystretch}{1.45}
+  \caption{Search outcomes for three other configurations.
+  Task columns count valid nodes.}
+  \label{tab:eval-variants}
+  \centering
+  \normalsize
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+    \toprule
+    Run & Cactus & Jigsaw & Total & Successes & Covered \\
+    \midrule
+    Fixed-8 & 26 & 11 & 37 & 67 & 16/16 \\
+    \midrule
+    Initial & 28 & 14 & 42 & 61 & 16/16 \\
+    Idle-GPU retry & 30 & 12 & 42 & 64 & 14/16 \\
+    Short replies & 33 & 8 & 41 & 67 & 14/16 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\subsection{Queueing and Concurrency}
+
+Cumulative queueing time fell by more than 80\% in all
+five runs (Figure~\ref{fig:eval-queue}). In the repeat,
+candidates waited 1.79 hours in total, down 84.1\% from
+11.23 hours under \mbox{Fixed-8}. The number of candidates
+that expired before admission fell from nine to two.
+
+\begin{figure}[htb]
+  \renewcommand{\arraystretch}{1.45}
+  \centering
+  \normalsize
+  \setlength{\fboxsep}{0pt}
+  \setlength{\tabcolsep}{2pt}
+  \setlength{\unitlength}{0.00170pt}
+  \newcommand{\waitbar}[3]{%
+    \colorbox[HTML]{#1}{\makebox[#2\unitlength]{\strut}}\hspace{4pt}#3}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}llrr@{}}
+    \toprule
+    Run & Queue time (h) & Expired & Timed out \\
+    \midrule
+    Fixed-8 & \waitbar{194B69}{40430}{11.23} & 9 & 56 \\
+    \midrule
+    Initial & \waitbar{86C9C4}{7762}{2.16} & 2 & 52 \\
+    Idle-GPU retry & \waitbar{86C9C4}{5759}{1.60} & 1 & 38 \\
+    Short replies & \waitbar{86C9C4}{6116}{1.70} & 0 & 45 \\
+    \midrule
+    First run & \waitbar{207E80}{6325}{1.76} & 2 & 45 \\
+    Repeat & \waitbar{207E80}{6443}{1.79} & 2 & 47 \\
+    \bottomrule
+  \end{tabular*}
+  \caption{Cumulative queueing time sums the waits of all
+  candidates, including overlapping waits. Expirations occur
+  in the queue and timeouts during execution.}
+  \Description{Total waiting time was 11.23 hours for Fixed-8
+  and between 1.60 and 2.16 hours for all five scheduler runs.}
+  \label{fig:eval-queue}
+\end{figure}
+
+All five runs yielded more valid nodes per hour than
+\mbox{Fixed-8} at lower mean concurrency
+(Table~\ref{tab:eval-concurrency}). The repeat and
+\mbox{Fixed-8} both peaked at eight concurrent candidates.
+The first run had the highest throughput at 15.87 valid
+nodes per hour and a peak of six concurrent candidates.
+
+\begin{table}[htb]
+  \renewcommand{\arraystretch}{1.35}
+  \caption{Search throughput and concurrency across both
+  GPUs. The fourth column reports the share of time with
+  at least four candidates running.}
+  \label{tab:eval-concurrency}
+  \centering
+  \normalsize
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrr@{}}
+    \toprule
+    Run & Mean & Peak & $\geq 4$ active & Valid nodes/h \\
+    \midrule
+    Fixed-8 & 3.30 & 8 & 40.2\% & 13.05 \\
+    \midrule
+    Initial & 3.27 & 7 & 47.9\% & 14.81 \\
+    Idle-GPU retry & 2.57 & 6 & 23.4\% & 14.81 \\
+    Short replies & 2.71 & 7 & 25.8\% & 14.45 \\
+    \midrule
+    First run & 2.81 & 6 & 29.2\% & 15.87 \\
+    Repeat & 3.02 & 8 & 37.5\% & 14.10 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\subsection{Scheduling and Resource Costs}
+
+The shared inference engine completed all 940 scheduling
+requests across the five runs. Shorter replies reduced
+mean output length by 40.4\% and mean request latency
+from 26.13 to 18.94 seconds (Table~\ref{tab:eval-scheduling}).
+The scheduler made 35 more requests with shorter replies,
+bringing total input from about 1.79 million to 2.05 million
+tokens. The first run with the original format yielded four
+more valid nodes.
+
+\begin{table}[htb]
+  \renewcommand{\arraystretch}{1.35}
+  \caption{Scheduling costs for the first run and the variant
+  with shorter replies. Output length and latency are means
+  per scheduling request.}
+  \label{tab:eval-scheduling}
+  \centering
+  \normalsize
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrr@{}}
+    \toprule
+    Metric & First run & Short replies \\
+    \midrule
+    Output tokens per request & 191.3 & 114.0 \\
+    Request latency (s) & 26.13 & 18.94 \\
+    Scheduling requests & 174 & 209 \\
+    Approx. input tokens (millions) & 1.79 & 2.05 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+At full coverage, the repeat yielded 8.1\% more valid nodes
+than \mbox{Fixed-8} while using 11.4\% less energy on the
+execution GPUs (Table~\ref{tab:eval-energy}). Energy per
+valid node fell from 9.5 to 7.8\,Wh. The first run had the
+highest throughput and used 13.3\,Wh per valid node.
+
+\begin{table}[htb]
+  \renewcommand{\arraystretch}{1.35}
+  \caption{Scheduling calls and resource use. OOMs count GPU
+  out-of-memory errors. Total energy and energy per valid
+  node cover the two RTX 4090s used for execution.}
+  \label{tab:eval-energy}
+  \centering
+  \normalsize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+    \toprule
+    Run & Calls & OOMs & Retries & kWh & Wh/node \\
+    \midrule
+    Fixed-8 & 0 & 0 & 0 & 0.351 & 9.5 \\
+    \midrule
+    Initial & 197 & 6 & 4 & 0.499 & 11.9 \\
+    Idle-GPU retry & 171 & 0 & 0 & 0.234 & 5.6 \\
+    Short replies & 209 & 0 & 0 & 0.336 & 8.2 \\
+    \midrule
+    First run & 174 & 3 & 2 & 0.600 & 13.3 \\
+    Repeat & 189 & 4 & 2 & 0.311 & 7.8 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
