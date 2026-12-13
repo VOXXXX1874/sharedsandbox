@@ -1,0 +1,102 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[letterpaper,margin=0.65in,columnsep=0.24in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\usepackage{amsmath,caption,flushend}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{titlesec}
+\usepackage[colorlinks=true,urlcolor=blue,citecolor=blue,linkcolor=black]{hyperref}
+\captionsetup{hypcap=false}
+\titleformat{\section}{\normalsize\bfseries}{\thesection}{0.5em}{}
+\titlespacing*{\section}{0pt}{7pt}{3pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\textfloatsep}{7pt}
+\setlength{\abovecaptionskip}{3pt}
+\raggedbottom
+\pagestyle{plain}
+% Fill in the group number, names, and student IDs below.
+% Member numbers match the responsibilities in the work split.
+\newcommand{\groupnumber}{2}
+\newcommand{\memberonename}{CHEN Zizhe}
+\newcommand{\memberoneid}{1155173938}
+\newcommand{\membertwoname}{LIN Hao}
+\newcommand{\membertwoid}{1155273150}
+\newcommand{\memberthreename}{DAI Zijie}
+\newcommand{\memberthreeid}{1155141656}
+\newcommand{\memberfourname}{LYU Haotian}
+\newcommand{\memberfourid}{1155276802}
+\begin{document}
+\twocolumn[{
+\centering
+{\Large\bfseries Resource Scheduling for Automated MLE\par}
+}]
+
+\section{Problem and Motivation}
+Automated machine learning engineering (MLE) search repeatedly generates candidate programs and executes them to evaluate model performance. Training and validation are time-consuming, and deep learning experiments require GPU resources. MLE-bench evaluates agents on this workflow~\cite{mlebench}. Fixed CPU/GPU reservations can leave GPUs idle during feature engineering, data loading, or CPU-only model fitting. Running several candidates on a shared GPU can improve utilization, but also risks memory exhaustion and interference. A single candidate may alternate between CPU, I/O, and GPU phases.
+
+Our preliminary exploration of automated MLE motivates a systems question: \emph{how can a shared execution system schedule heterogeneous MLE workloads efficiently under unpredictable arrivals and limited profiling opportunities?} During long-running search, new candidates arrive while other programs are running. Their resource requirements are initially unknown, and measurements on a busy GPU reflect both demand and interference. Model architecture, parameter count, precision, optimizer, batch size, and dataset shape can help estimate these requirements.
+
+We propose a shared execution system that combines resource monitoring, code-based demand estimates, and execution history to guide placement, concurrency, and CPU/GPU allocation. We aim to improve utilization and evaluation throughput within a fixed hardware budget, while keeping candidate-generation and search policies fixed.
+
+\section{Background and Related Work}
+\textbf{MLE search and scheduling.} AIRA-dojo studies how search policies and solution-modification operators affect MLE performance~\cite{aira}. ASHA allocates training budgets using intermediate results~\cite{asha}. Gandiva uses repetitive training iterations for GPU time-sharing and placement~\cite{gandiva}; Salus enables fast switching and memory sharing~\cite{salus}. AntMan coordinates training frameworks and scheduling for GPU sharing~\cite{antman}, while Pollux jointly adjusts resources and training configurations~\cite{pollux}. Gavel accounts for performance differences across accelerators~\cite{gavel}. Our setting involves arbitrary candidate programs arriving during ongoing search, with limited opportunities for isolated profiling and no common training interface.
+
+\textbf{Workload-aware resource control.} AgentCgroup studies coding-agent workloads and uses declared resource needs to guide CPU/memory control~\cite{agentcgroup}. Our system coordinates GPU, CPU, and I/O resources across MLE candidates, using execution records to improve demand estimates and sharing decisions.
+
+\textbf{Resource sharing.} Linux cgroups control CPU bandwidth, memory, and block I/O~\cite{cgroup}. Ray supports logical fractional GPU allocations~\cite{ray}. NVIDIA MPS supports multiple processes sharing a GPU~\cite{mps}, and MIG provides hardware partitions on supported GPUs~\cite{mig}. Our scheduler operates in user space through existing OS and driver interfaces, using cgroups, process admission, and MPS to manage a shared resource pool.
+
+\section{Proposed System}
+\begin{minipage}{\columnwidth}
+\centering
+\begin{tikzpicture}[font=\scriptsize\sffamily,>=Stealth,
+ box/.style={draw,rounded corners=2pt,align=center,minimum height=0.48cm},
+ node distance=0.38cm]
+\node[box,text width=2.2cm] (queue) {Candidate queue\\code + task metadata};
+\node[box,text width=2.2cm,right=0.35cm of queue] (memory) {Experience store\\resource use + runtime\\+ outcome};
+\node[box,text width=4.9cm,below=0.43cm of queue.south east,anchor=north] (agent) {Workload estimation\\code analysis + retrieval + system monitoring};
+\node[box,text width=4.9cm,below=of agent] (ctrl) {Admission and resource controller\\capacity checks, waiting time, fallback};
+\node[box,text width=4.9cm,below=of ctrl] (pool) {Shared CPU/GPU sandbox pool\\private candidate state; common read-only data};
+\draw[->] (queue.south) -- (agent.north west);
+\draw[<->] (memory.south) -- (agent.north east);
+\draw[->] (agent) -- (ctrl);
+\draw[->] (ctrl) -- node[right]{dispatch / wait / quota} (pool);
+\draw[->] (pool.east) -- ++(0.35,0) |- node[pos=0.25,right]{resource use} (agent.east);
+\end{tikzpicture}
+\captionof{figure}{The system combines workload estimates and resource monitoring to control a shared execution pool.}
+\end{minipage}
+
+\textbf{Workload estimation.} The system monitors the resource pool and updates scheduling decisions when candidates arrive, finish, or encounter resource limits. A persistent LLM agent analyzes candidate code and configuration, retrieves similar executions by model and data shape, and recommends allocations. This component estimates
+\[
+\hat d_i=(\text{CPU},\text{RAM},\text{GPU memory},\text{GPU compute},\text{I/O}),
+\]
+and records confidence and expected changes across execution phases. Memory estimates include weights, gradients, optimizer state, activations, and temporary buffers. Estimated GPU utilization and memory guide concurrency and MPS settings at process launch. New programs use estimates based on model and library knowledge. The controller reserves extra capacity for uncertain estimates and waits when sufficient resources are unavailable.
+
+\textbf{Scheduling and resource control.} Candidates share the same search objective and have equal initial priority. The scheduler uses demand estimates and current resource availability to choose placement, concurrency, CPU allocation, and whether to wait. A controller checks capacity, memory estimates, and concurrency limits before execution. It favors programs with complementary resource needs, increases scheduling priority with waiting time, and adjusts allocations only after sustained changes in demand. Invalid or delayed recommendations trigger FIFO with conservative reservations. Lightweight monitoring runs continuously; LLM calls occur at scheduling events.
+
+\textbf{Execution and feedback.} Each candidate uses a private writable directory, process group, and cgroup, with shared read-only datasets. Containers isolate different tasks. The controller manages execution externally and preserves solution code and hyperparameters. CPU quotas can change during execution; GPU allocation is managed through process admission, completion, and MPS launch settings. Memory failures or severe slowdowns trigger lower concurrency for subsequent executions.
+
+The experience store records code, configuration, device, allocation, concurrently running programs, resource measurements, duration, validation results, and failures. Each record includes the sharing conditions under which it was measured. We compare predicted and observed resource use to update estimates and confidence. Measurements during execution help correct inaccurate predictions.
+
+\section{Evaluation Plan}
+\textbf{Workloads and controls.} Select six MLE-bench tasks spanning tabular, vision, and text workloads. Record and replay candidate arrival sequences, including CPU-heavy, GPU-heavy, and I/O-heavy phases and new arrivals into a busy pool. Use separate tasks to develop and evaluate the estimator; online retrieval uses only previously completed executions. Match hardware (initially one GPU plus host CPUs), candidate code, seeds, deadlines, and data caching across methods. Run three seeds and test burst arrivals, unfamiliar model families, and workloads dominated by CPU or GPU execution.
+
+\textbf{Baselines.} Compare (1) fixed CPU/GPU slots, (2) unrestricted sharing with static CPU division, (3) admission based on system measurements, and (4) code-feature heuristics with memory-aware packing and waiting-time safeguards. Shared variants use identical isolation and GPU mechanisms. An oracle using isolated profiles provides a reference; report its profiling cost separately. Follow replay experiments with live-agent runs using the same generation and search policies to evaluate search progress.
+
+\textbf{Metrics and ablations.} Primary metrics are valid evaluations/hour, GPU utilization and idle time, CPU/I/O load, peak memory, failures, p95 queue wait, and scheduling overhead. Measure best validation score over time and time to a fixed quality threshold to assess the impact on search progress. Report per-task curves and normalized aggregate results. Count the pool's reserved GPU-hours, including idle periods, and report LLM tokens, latency, and cost separately. Remove code semantics, retrieval, and sharing context in turn to measure their contribution to prediction accuracy and system performance. Use held-out scoring for the final selected solution. The target is higher throughput with comparable failure rates and bounded waiting times.
+
+%\section{Milestones and Work Split}
+%\textbf{Oct.\ 5--Nov.\ 2:} collect workload traces, implement resource monitoring and baselines, and integrate an initial scheduler. Deliver a working system prototype, preliminary measurements, and the interim report on \textbf{Nov.\ 2}.
+%
+%\textbf{Nov.\ 3--23:} implement experience retrieval, refine estimates and capacity checks, and test sustained load and unpredictable arrivals. \textbf{Nov.\ 24--Dec.\ 10:} complete replay and live-agent evaluations, ablations, and cost analysis. \textbf{Dec.\ 11--17:} finalize results, documentation, code, and the report; complete all deliverables by \textbf{Dec.\ 17}.
+%
+%\textbf{Four-member work split.} Member 1 owns sandbox execution, isolation, and CPU/GPU controls. Member 2 owns workload estimation and scheduling policy. Member 3 owns monitoring, execution records, and experience retrieval. Member 4 owns benchmark workloads, baselines, and evaluation. All members contribute to integration, analysis, and both reports; Members 1 and 3 coordinate the runtime interfaces, and Members 2 and 4 coordinate scheduling experiments.
+
+\begingroup
+\footnotesize
+\setlength{\parskip}{0pt}
+\bibliographystyle{abbrv}
+\bibliography{references}
+\endgroup
+\end{document}
