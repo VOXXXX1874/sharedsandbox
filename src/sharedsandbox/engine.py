@@ -17,6 +17,7 @@ from .admission_guard import AdmissionGuard
 from .model_policy import ModelPolicy
 from .observations import observe
 from .hardware import HardwareSampler
+from .workload_summary import historical_peaks
 
 
 log = logging.getLogger(__name__)
@@ -39,6 +40,10 @@ class Engine:
         self.telemetry = None
         self.last_observation = 0
         self.unknown_processes = {}
+        self.workload_peaks = {}
+        if agent_config is not None and agent_config.workload_profile_file:
+            profile = json.loads(Path(agent_config.workload_profile_file).read_text())
+            self.workload_peaks = historical_peaks(profile['windows'])
         self.hardware = HardwareSampler(self.config.cpu_ids) if self.config.worker_backend == "singularity" else None
         self.lock_file = (self.config.root / "control" / "controller.lock").open("a+")
         try:
@@ -49,7 +54,8 @@ class Engine:
         if agent_config is not None:
             self.policy = ModelPolicy(agent_config)
             self.guard = AdmissionGuard(ledger, agent_config)
-        sources = ("engine.py", "ledger.py", "model_policy.py", "admission_guard.py", "observations.py", "agent_config.py", "hardware.py")
+        sources = ("engine.py", "ledger.py", "model_policy.py", "action_wire.py", "admission_guard.py", "observations.py",
+                   "agent_config.py", "hardware.py", "workload_summary.py", "model_transport.py")
         package = Path(__file__).resolve().parent
         atomic_json(self.config.root / "control" / "controller.json", {
             "started": time.time(), "identity": identity(), "mode": self.config.mode,
@@ -144,7 +150,8 @@ class Engine:
             if result_path.exists():
                 result = json.loads(result_path.read_text())
                 result["attempt_directory"] = str(directory)
-                if self.config.mode == "colocated" and result.get("state") == "failed" and result.get("cleanup_verified"):
+                agent_retry = (self.config.mode == "agent" and self.agent_config.prompt_variant == "compact_aggressive")
+                if (self.config.mode == "colocated" or agent_retry) and result.get("state") == "failed" and result.get("cleanup_verified"):
                     output_path = directory / "stdout.log"
                     output = "\n".join(result.get("term_out", []))
                     if output_path.exists():
@@ -155,7 +162,11 @@ class Engine:
                     gpu_oom = any(marker in output.lower() for marker in
                                   ("cuda out of memory", "cuda error: out of memory", "torch.outofmemoryerror", "cuda_error_out_of_memory"))
                     if gpu_oom:
-                        result["oom_fallback"] = True
+                        if agent_retry:
+                            result["gpu_oom"] = True
+                            result["oom_retry"] = not execution["request"]["metadata"].get("oom_retry", False)
+                        else:
+                            result["oom_fallback"] = True
                 self.ledger.finish(execution_id, result)
                 self.children.pop(execution_id, None)
                 if self.ledger.get(execution_id)["state"] == "cleanup_failed":

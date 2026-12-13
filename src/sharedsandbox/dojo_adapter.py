@@ -70,9 +70,11 @@ class PoolInterpreter(Interpreter):
             self.active_execution = execution["id"]
             try:
                 result = self.client.wait(execution["id"], timeout=wait_timeout())
-                if result.get("oom_fallback"):
+                if result.get("oom_fallback") or result.get("oom_retry"):
                     payload["attempt_id"] = "oom-retry"
                     payload["metadata"] = {**payload["metadata"], "retry_of": execution["id"]}
+                    if result.get("oom_retry"):
+                        payload["metadata"]["oom_retry"] = True
                     execution = self.client.submit(**payload)
                     self.active_execution = execution["id"]
                     result = self.client.wait(execution["id"], timeout=wait_timeout())

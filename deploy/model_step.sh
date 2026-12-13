@@ -24,6 +24,9 @@ container_environment=()
 if [[ "${VLLM_CUDA_COMPAT:-0}" == 1 ]]; then
   container_environment+=(--env LD_LIBRARY_PATH=/usr/local/cuda/compat:/.singularity.d/libs)
 fi
+if [[ "${VLLM_OFFLINE:-0}" == 1 ]]; then
+  container_environment+=(--env HF_HUB_OFFLINE=1 --env TRANSFORMERS_OFFLINE=1)
+fi
 if [[ -n "$MODEL_REVISION" ]]; then
   model_arguments+=(--revision "$MODEL_REVISION")
 fi

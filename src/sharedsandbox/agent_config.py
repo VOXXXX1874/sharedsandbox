@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
+import re
 from urllib.parse import urlsplit
 
 
@@ -25,9 +26,20 @@ class AgentConfig:
     feedback_characters: int = 2500
     deadline: float | None = None
     prompt_variant: str = "baseline"
+    workload_profile_file: str | None = None
+    slurm_job_id: str | None = None
+    relay_directory: str | None = None
+    action_wire: str = 'full'
 
     def __post_init__(self):
-        if self.prompt_variant not in {"baseline", "capacity_consistent"}:
+        if self.action_wire not in {'full', 'alias', 'brief'}:
+            raise ValueError('invalid action wire')
+        if self.slurm_job_id is not None and (not isinstance(self.slurm_job_id, str)
+                or re.fullmatch(r'[0-9]{1,20}', self.slurm_job_id) is None):
+            raise ValueError('invalid model Slurm job ID')
+        if self.relay_directory is not None and self.slurm_job_id is None:
+            raise ValueError('model relay requires a Slurm allocation identity')
+        if self.prompt_variant not in {"baseline", "capacity_consistent", "compact_aggressive"}:
             raise ValueError("unknown scheduler prompt variant")
         parsed = urlsplit(self.model_url)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.query or parsed.fragment:

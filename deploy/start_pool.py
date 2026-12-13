@@ -47,9 +47,9 @@ if mode == "agent":
     model_url = os.environ.get("MODEL_URL", f"http://127.0.0.1:{os.environ['MODEL_PORT']}/v1")
     token_file = os.environ.get("MODEL_TOKEN_FILE", str(model_directory / "token"))
     if split:
-        model_url = f"http://127.0.0.1:{os.environ.get('SCHEDULER_MODEL_PORT', '18081')}/v1"
-        token_file = str(model_directory / "scheduler/token")
-    agent = {"model_url": model_url, "model": os.environ["MODEL_NAME"], "token_file": token_file,
+        model_url = os.environ.get("SCHEDULER_MODEL_URL", f"http://127.0.0.1:{os.environ.get('SCHEDULER_MODEL_PORT', '18081')}/v1")
+        token_file = os.environ.get("SCHEDULER_MODEL_TOKEN_FILE", str(model_directory / "scheduler/token"))
+    agent = {"model_url": model_url, "model": os.environ.get("SCHEDULER_MODEL_NAME", os.environ["MODEL_NAME"]) if split else os.environ["MODEL_NAME"], "token_file": token_file,
              "deadline": datetime.fromisoformat(end_time).timestamp() - 180,
              "interval_seconds": float(os.environ.get("POOL_AGENT_INTERVAL_SECONDS", "3")),
              "max_output_tokens": int(os.environ.get("POOL_AGENT_MAX_OUTPUT_TOKENS", "1536")),
@@ -57,6 +57,10 @@ if mode == "agent":
              "memory_headroom_mib": int(os.environ.get("POOL_GPU_HEADROOM_MIB", "8192")),
              "minimum_host_available_mib": int(os.environ.get("POOL_HOST_AVAILABLE_MIB", "4096")),
              "prompt_variant": os.environ.get("POOL_AGENT_PROMPT_VARIANT", "baseline"),
+             "action_wire": os.environ.get("POOL_AGENT_ACTION_WIRE", "full"),
+             "workload_profile_file": os.environ.get("POOL_WORKLOAD_PROFILE_FILE"),
+             "slurm_job_id": os.environ.get("SCHEDULER_MODEL_JOB_ID") if split else None,
+             "relay_directory": os.environ.get("SCHEDULER_MODEL_RELAY_DIRECTORY") if split else None,
              "host_memory_budget_mib": int(os.environ.get("POOL_HOST_MEMORY_MIB", "32768"))}
     atomic_json(directory / "agent-config.json", agent)
     arguments.extend(["--agent-config", str(directory / "agent-config.json")])

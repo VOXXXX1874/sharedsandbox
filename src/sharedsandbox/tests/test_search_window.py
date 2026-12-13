@@ -11,6 +11,19 @@ from sharedsandbox.experiments.dojo_search import resource_instructions
 
 
 class SearchWindowTests(unittest.TestCase):
+    def test_health_query_recovers_transient_timeout(self):
+        client = MagicMock()
+        client.health.side_effect = [TimeoutError('transient'), {'ready': True}]
+        with patch.object(search_window.time, 'sleep'):
+            self.assertEqual(search_window.query_health(client), {'ready': True})
+
+    def test_health_query_does_not_retry_certificate_failure(self):
+        client = MagicMock()
+        client.health.side_effect = search_window.URLError(search_window.ssl.SSLCertVerificationError())
+        with self.assertRaises(search_window.URLError):
+            search_window.query_health(client)
+        self.assertEqual(client.health.call_count, 1)
+
     def test_complementary_instructions_assign_real_resource_types(self):
         self.assertEqual(resource_instructions("anything", "natural"), "")
         self.assertIn("CNN from scratch on CUDA", resource_instructions("aerial-cactus-identification", "complementary"))
@@ -73,8 +86,9 @@ class SearchWindowTests(unittest.TestCase):
                     patch.object(search_window.subprocess, "Popen", side_effect=launch) as popen, \
                     patch.object(search_window.time, "sleep"), patch.object(search_window.os, "killpg"):
                 if health_failure:
-                    with self.assertRaisesRegex(TimeoutError, "lost health response"):
-                        search_window.main()
+                    with patch.object(search_window, 'query_health', side_effect=TimeoutError('lost health response')):
+                        with self.assertRaisesRegex(TimeoutError, "lost health response"):
+                            search_window.main()
                     self.assertEqual(client.cancel.call_count, 2)
                     self.assertTrue((output / "invalid.json").exists())
                 else:

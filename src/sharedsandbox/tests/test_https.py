@@ -5,6 +5,7 @@ import tempfile
 import threading
 import unittest
 from urllib.error import URLError
+from unittest.mock import patch
 
 from ..client import PoolClient, ServiceError
 from ..config import PoolConfig
@@ -84,6 +85,19 @@ class HTTPSTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             self.client.wait(execution["id"], timeout=0.02, poll_seconds=0.01)
         self.assertEqual(self.client.get(execution["id"])["state"], "queued")
+
+    def test_wait_recovers_after_status_request_timeout(self):
+        result = {"state": "succeeded"}
+        responses = [URLError(TimeoutError()), {"state": "succeeded", "result": result}]
+        with patch.object(self.client, "get", side_effect=responses) as get:
+            self.assertEqual(self.client.wait("candidate", timeout=1, poll_seconds=0.01), result)
+            self.assertEqual(get.call_count, 2)
+
+    def test_wait_does_not_retry_certificate_errors(self):
+        with patch.object(self.client, "get", side_effect=URLError(ssl.SSLCertVerificationError())) as get:
+            with self.assertRaises(URLError):
+                self.client.wait("candidate", timeout=1)
+            get.assert_called_once_with("candidate")
 
 
 if __name__ == "__main__":

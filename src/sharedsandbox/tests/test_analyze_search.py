@@ -23,9 +23,10 @@ class AnalyzeSearchTests(unittest.TestCase):
             journal = root / "searches/run/checkpoint"
             journal.mkdir(parents=True)
             values = {"summary.json": {"makespan_seconds": 50, "searches_completed": 1, "searches_with_solution": 1},
-                      "plan.json": {"tasks": ["task"], "seed": 42, "steps": 3, "timeout": 300, "budget": 1800, "wall_seconds": 2700},
+                      "plan.json": {"tasks": ["task", "other"], "seed": 42, "steps": 3, "timeout": 300, "budget": 1800, "wall_seconds": 2700},
                       "environment.json": {"pool_config": {"mode": "colocated", "colocated_capacity": 1}},
-                      "searches.json": [{"run_id": "run", "task": "task", "summary": {"started": 1, "finished": 50}}],
+                      "searches.json": [{"run_id": "run", "task": "task", "summary": {"started": 1, "finished": 50}},
+                                        {"run_id": "other-run", "task": "other"}],
                       "executions.json": {},
                       "measurements.json": {"time_weighted_resources": {}, "maximum_concurrent_leases": 1,
                                             "model_decisions": 0, "model_failures": 0, "model_latency_seconds_total": 0,
@@ -39,8 +40,19 @@ class AnalyzeSearchTests(unittest.TestCase):
             (journal / "journal.jsonl").write_text("\n".join(json.dumps(node) for node in nodes))
             result = summarize_search_window(root)
             self.assertEqual(result["policy"], "naive")
+            self.assertEqual(result["candidate_successes_per_hour"], 0)
+            self.assertEqual(result["valid_nodes"], 2)
+            self.assertAlmostEqual(result["valid_nodes_per_hour"], 144)
+            self.assertAlmostEqual(result["task_outcomes"]["task"]["valid_nodes_per_hour"], 144)
+            self.assertEqual(result["task_outcomes"]["other"]["searches_with_solution"], 0)
+            self.assertEqual(result["task_outcomes"]["other"]["valid_nodes_per_hour"], 0)
+            self.assertEqual(result["agent_oom_retries"], 0)
             self.assertEqual(result["searches"][0]["selected_node_id"], "validation-best")
             self.assertEqual(result["searches"][0]["selected_private_score"], .7)
+            values["summary.json"]["searches_with_solution"] = 0
+            (root / "summary.json").write_text(json.dumps(values["summary.json"]))
+            result = summarize_search_window(root)
+            self.assertEqual(result["searches_with_solution"], 1)
             for node in nodes:
                 node["metric_maximize"] = False
             (journal / "journal.jsonl").write_text("\n".join(json.dumps(node) for node in nodes))

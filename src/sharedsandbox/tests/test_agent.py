@@ -1,5 +1,6 @@
 from concurrent.futures import Future
 from dataclasses import replace
+import json
 from pathlib import Path
 import tempfile
 import time
@@ -64,6 +65,30 @@ class AgentTests(unittest.TestCase):
         outcomes = self.apply(self.action(4, gpu_mib=4000))
         self.assertEqual(sum(item["accepted"] for item in outcomes[1:]), 2)
         self.assertIn("GPU memory", outcomes[-1]["rejection"])
+
+    def test_oom_retry_requires_idle_gpu_and_isolated_batch(self):
+        request = self.ledger.get(self.executions[0])["request"]
+        request["metadata"] = {"purpose": "candidate", "oom_retry": True}
+        with self.ledger.transaction() as database:
+            database.execute("UPDATE executions SET request=? WHERE id=?",
+                             (json.dumps(request), self.executions[0]))
+        action = self.action(2)
+        outcomes = self.apply(action)
+        self.assertTrue(outcomes[1]["accepted"])
+        self.assertIn("isolated OOM retry", outcomes[2]["rejection"])
+
+    def test_oom_retry_waits_for_existing_gpu_lease(self):
+        self.apply(self.action(1))
+        request = self.ledger.get(self.executions[1])["request"]
+        request["metadata"] = {"purpose": "candidate", "oom_retry": True}
+        with self.ledger.transaction() as database:
+            database.execute("UPDATE executions SET request=? WHERE id=?",
+                             (json.dumps(request), self.executions[1]))
+        action = self.action(1)
+        action["admissions"][0]["execution_id"] = self.executions[1]
+        outcome = self.apply(action)[1]
+        self.assertFalse(outcome["accepted"])
+        self.assertIn("otherwise idle GPU", outcome["rejection"])
 
     def test_host_reservations(self):
         outcomes = self.apply(self.action(3, host_mib=15000))

@@ -25,3 +25,12 @@ export POOL_PORT=${POOL_PORT:-18443}
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 export NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1
 cd "$PROJECT_ROOT"
+
+fresh_slurm_job() (
+  for variable in ${!SLURM_@} ${!SLURMD_@} ${!SRUN_@}; do
+    [[ "$variable" == SLURM_CONF || "$variable" == SLURM_CONF_SERVER ]] && continue
+    unset "$variable"
+  done
+  unset ALLOCATION
+  exec "$@"
+)

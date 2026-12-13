@@ -8,15 +8,32 @@ from pathlib import Path
 import signal
 import shutil
 import sqlite3
+import ssl
 import subprocess
 import sys
 import time
+from urllib.error import URLError
 
 from sharedsandbox.client import PoolClient
 from sharedsandbox.contracts import TERMINAL
 from sharedsandbox.experiments.window_evidence import collect, save_policy
 from sharedsandbox.experiments.summarize_window import summarize
 from sharedsandbox.processes import atomic_json
+
+
+def query_health(client, timeout=120):
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return client.health()
+        except (URLError, TimeoutError, ConnectionError) as error:
+            cause = error.reason if isinstance(error, URLError) else error
+            if isinstance(cause, ssl.SSLError) or not isinstance(cause, (TimeoutError, ConnectionError)):
+                raise
+            if time.monotonic() >= deadline:
+                raise
+            print(f'Transient pool health failure; retrying: {error}', file=sys.stderr, flush=True)
+            time.sleep(1)
 
 
 def main():
@@ -87,7 +104,7 @@ def main():
         atomic_json(output / "searches.json", searches)
         while any(process.poll() is None for process in processes) and time.time() - started < args.wall_seconds:
             time.sleep(5)
-            health = client.health()
+            health = query_health(client, timeout=min(120, max(0, args.wall_seconds - (time.time() - started))))
             if health.get("unresolved_executions"):
                 unsafe_health = health
                 break

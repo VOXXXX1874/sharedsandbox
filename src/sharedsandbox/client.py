@@ -68,7 +68,17 @@ class PoolClient:
     def wait(self, execution_id, timeout=3600, poll_seconds=0.5):
         deadline = time.monotonic() + timeout
         while True:
-            execution = self.get(execution_id)
+            try:
+                execution = self.get(execution_id)
+            except (URLError, TimeoutError, ConnectionError) as error:
+                cause = error.reason if isinstance(error, URLError) else error
+                if not isinstance(cause, (TimeoutError, ConnectionError)):
+                    raise
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"could not query execution {execution_id}; query or cancel by ID") from error
+                time.sleep(min(poll_seconds, remaining))
+                continue
             if execution["state"] in TERMINAL:
                 return execution["result"]
             if execution["state"] == "cleanup_failed":

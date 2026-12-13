@@ -90,6 +90,22 @@ def summarize_search_window(directory):
                                           directory / f"{directory.name}-metrics-after.prom")
     solution_times = sorted(search["first_solution_seconds"] for search in searches
                             if search["first_solution_seconds"] is not None)
+    candidate_states = dict(Counter(record["state"] for record in candidates))
+    valid_nodes = sum(search["valid_nodes"] for search in searches)
+    window_hours = summary["makespan_seconds"] / 3600
+    task_outcomes = {}
+    for task in dict.fromkeys(plan["tasks"]):
+        task_searches = [search for search in searches if search["task"] == task]
+        states = Counter(record["state"] for record in candidates if tasks[record["run_id"]] == task)
+        task_nodes = sum(search["valid_nodes"] for search in task_searches)
+        task_outcomes[task] = {
+            "searches": len(task_searches),
+            "searches_with_solution": sum(search["valid_nodes"] > 0 for search in task_searches),
+            "candidate_states": dict(states),
+            "candidate_successes_per_hour": states["succeeded"] / window_hours if window_hours > 0 else None,
+            "valid_nodes": task_nodes,
+            "valid_nodes_per_hour": task_nodes / window_hours if window_hours > 0 else None,
+        }
     return {"directory": str(directory), "policy": policy, "tasks": plan["tasks"], "model_lanes": model_lanes,
             "solution_discovery_seconds": solution_times,
             "time_to_ten_seconds": solution_times[9] if len(solution_times) >= 10 else None,
@@ -98,10 +114,16 @@ def summarize_search_window(directory):
             "resource_profile": plan.get("resource_profile", "natural"),
             "controls": {name: plan[name] for name in ("seed", "steps", "timeout", "budget", "wall_seconds")},
             "environment": environment, "makespan_seconds": summary["makespan_seconds"],
-            "searches_completed": summary["searches_completed"], "searches_with_solution": summary["searches_with_solution"],
-            "candidate_states": dict(Counter(record["state"] for record in candidates)),
+            "searches_completed": summary["searches_completed"],
+            "searches_with_solution": sum(search["valid_nodes"] > 0 for search in searches),
+            "candidate_states": candidate_states,
             "candidate_attempts": len(candidates),
+            "candidate_successes_per_hour": candidate_states.get("succeeded", 0) / window_hours if window_hours > 0 else None,
+            "valid_nodes": valid_nodes,
+            "valid_nodes_per_hour": valid_nodes / window_hours if window_hours > 0 else None,
             "oom_fallbacks": sum(bool((record.get("result") or {}).get("oom_fallback")) for record in candidates),
+            "agent_gpu_ooms": sum(bool((record.get("result") or {}).get("gpu_oom")) for record in candidates),
+            "agent_oom_retries": sum(record["request"]["metadata"].get("oom_retry") is True for record in candidates),
             "candidate_queue_seconds": sum((record["admitted"] or record["finished"]) - record["submitted"] for record in candidates),
             "maximum_concurrent_leases": measurements["maximum_concurrent_leases"],
             "candidate_scheduling": summarize_schedule(task_executions, summary["started"], summary["finished"]) if task_executions else None,
@@ -109,7 +131,7 @@ def summarize_search_window(directory):
             "time_weighted_gpu": devices, "time_weighted_host": measurements["time_weighted_resources"].get("host", {}),
             "scheduler": {name: measurements[name] for name in
                           ("model_decisions", "model_failures", "model_latency_seconds_total", "prompt_tokens", "completion_tokens")},
-            "searches": searches}
+            "task_outcomes": task_outcomes, "searches": searches}
 
 
 def main():

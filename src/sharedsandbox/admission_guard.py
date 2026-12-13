@@ -99,6 +99,7 @@ class AdmissionGuard:
     def apply(self, action, telemetry, launch):
         validate_action(action, self.ledger.config)
         outcomes = []
+        retry_gpus = set()
         for item in action["capacities"]:
             self.ledger.set_capacity(item["gpu_uuid"], item["capacity"])
             outcomes.append({"kind": "capacity", **item, "accepted": True})
@@ -106,8 +107,16 @@ class AdmissionGuard:
             rejection = None
             gpu_mib = max(item["estimated_memory_mib"], self.config.minimum_reservation_mib)
             host_mib = max(item["estimated_host_memory_mib"], 128)
+            execution = self.ledger.get(item["execution_id"])
+            oom_retry = execution["request"]["metadata"].get("oom_retry") is True
+            if item["gpu_uuid"] in retry_gpus:
+                rejection = "GPU reserved for an isolated OOM retry in this decision"
+            if rejection is None and oom_retry:
+                snapshot = self.ledger.snapshot()
+                if any(lease["gpu_uuid"] == item["gpu_uuid"] for lease in snapshot["leases"]):
+                    rejection = "OOM retry requires an otherwise idle GPU"
             if self.config.deadline is not None and time.time() >= self.config.deadline:
-                rejection = "pool scheduling deadline has passed"
+                rejection = rejection or "pool scheduling deadline has passed"
             if rejection is None:
                 rejection = self._memory_check(item["gpu_uuid"], gpu_mib, host_mib, telemetry)
             lease = None
@@ -117,6 +126,8 @@ class AdmissionGuard:
                     rejection = "request is no longer eligible, run is busy, GPU capacity is full or CPU slots are exhausted"
             if lease is not None:
                 launch(lease)
+                if oom_retry:
+                    retry_gpus.add(item["gpu_uuid"])
             outcomes.append({"kind": "admission", **item, "reserved_gpu_mib": gpu_mib, "reserved_host_mib": host_mib,
                              "accepted": lease is not None, "rejection": rejection, "lease": lease})
         return outcomes

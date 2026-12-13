@@ -5,6 +5,7 @@ import ast
 from collections import defaultdict
 import json
 from pathlib import Path
+import statistics
 
 from sharedsandbox.processes import atomic_json
 
@@ -37,7 +38,26 @@ def samples(path):
                     continue
 
 
-def convert(directory):
+def resource_curve(admitted, finished, rss, gpu, bins=4):
+    if admitted is None or finished is None or finished <= admitted:
+        return None
+    duration = finished - admitted
+    curve = []
+    for index in range(bins):
+        start = admitted + duration * index / bins
+        end = admitted + duration * (index + 1) / bins
+        host_values = [value for timestamp, value in rss if start <= timestamp < end]
+        gpu_values = [value for timestamp, value in gpu if start <= timestamp < end]
+        curve.append({'start_fraction': index / bins, 'end_fraction': (index + 1) / bins,
+                      'host_mib': statistics.median(host_values) if host_values else None,
+                      'gpu_mib': statistics.median(gpu_values) if gpu_values else None,
+                      'host_samples': len(host_values), 'gpu_samples': len(gpu_values)})
+    return {'lease_seconds': duration, 'bins': curve,
+            'attribution': 'process_identity_rss_and_gpu_pid_lifetime_overlap',
+            'limitations': 'Sampled colocated memory, not isolated demand, CPU time, or device utilization.'}
+
+
+def convert(directory, *, resource_curves=False):
     environment = read_json(directory / 'environment.json')
     pool = environment['pool_config']
     if (pool['mode'], pool['colocated_capacity']) != ('colocated', 8):
@@ -66,6 +86,7 @@ def convert(directory):
         gpu = result.get('gpu_uuid')
         attempt = result.get('attempt_directory')
         rss_peak, gpu_peak = None, None
+        rss_samples = []
         lifetimes = {}
         if attempt:
             for sample in samples(Path(attempt) / 'resources.jsonl'):
@@ -76,6 +97,7 @@ def convert(directory):
                     lifetimes.setdefault(identity, [timestamp, timestamp])[1] = timestamp
                     total += process['rss_kib']
                 rss_peak = max(rss_peak or 0, total)
+                rss_samples.append((timestamp, total / 1024))
         by_pid = defaultdict(list)
         for (pid, _), interval in lifetimes.items():
             by_pid[pid].append(interval)
@@ -85,7 +107,7 @@ def convert(directory):
                 observed[timestamp] += memory
         if observed:
             gpu_peak = max(observed.values())
-        records.append({
+        record = {
             'input': {'id': execution['id'], 'run': run, 'task': tasks[run],
                       'purpose': metadata['purpose'], 'arrival': seconds(execution['submitted']),
                       'queue_deadline': seconds(min(execution['submitted'] + request['queue_timeout_seconds'],
@@ -99,7 +121,11 @@ def convert(directory):
                          'sampled_rss_peak_kib': rss_peak, 'sampled_gpu_peak_mib': gpu_peak,
                          'node_matches': [node['id'] for node in matches],
                          'parents': matches[0]['parents'] if len(matches) == 1 else None},
-        })
+        }
+        if resource_curves:
+            record['observed']['sampled_resource_curve'] = resource_curve(
+                execution['admitted'], execution['finished'], rss_samples, sorted(observed.items()))
+        records.append(record)
     return {'name': directory.name, 'horizon': summary['makespan_seconds'],
             'capacity': pool['colocated_capacity'], 'gpu_count': len(pool['gpu_uuids']),
             'cpu_slots': len(pool['cpu_ids']) // pool['cpus_per_execution'], 'records': records}
@@ -109,8 +135,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('windows', nargs='+', type=Path)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--resource-curves', action='store_true')
     args = parser.parse_args()
-    atomic_json(args.output, {'windows': [convert(path) for path in args.windows]})
+    atomic_json(args.output, {'windows': [convert(path, resource_curves=args.resource_curves) for path in args.windows]})
 
 
 if __name__ == '__main__':

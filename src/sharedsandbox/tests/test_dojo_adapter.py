@@ -71,6 +71,17 @@ class DojoAdapterTests(unittest.TestCase):
         self.assertEqual(second["attempt_id"], "oom-retry")
         self.assertEqual(second["metadata"]["retry_of"], "execution-one")
 
+    def test_agent_oom_requeues_one_marked_attempt(self):
+        self.client.wait.side_effect = [{"state": "failed", "gpu_oom": True, "oom_retry": True},
+                                        {"state": "failed", "gpu_oom": True, "oom_retry": False, "artifacts": {}}]
+        self.assertEqual(self.interpreter.run("print('same code')").exit_code, 1)
+        first, retry = [call.kwargs for call in self.client.submit.call_args_list]
+        self.assertEqual(first["code"], retry["code"])
+        self.assertEqual(first["candidate_id"], retry["candidate_id"])
+        self.assertEqual(first["deadline"], retry["deadline"])
+        self.assertNotIn("oom_retry", first["metadata"])
+        self.assertEqual(retry["metadata"], {"purpose": "candidate", "retry_of": "execution-one", "oom_retry": True})
+
     def test_failed_candidate_returns_explicit_feedback(self):
         self.client.wait.return_value = {"state": "timed_out", "term_out": [], "artifacts": {}}
         output = self.interpreter.run("pass")
