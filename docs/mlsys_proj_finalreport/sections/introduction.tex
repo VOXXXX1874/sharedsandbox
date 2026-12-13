@@ -1,0 +1,26 @@
+\section{Introduction}
+
+An automated machine learning engineering (MLE) agent needs feedback from
+one experiment to decide what to try next. When a candidate program waits
+for a GPU, the agent also loses time it could have spent refining a promising
+model or fixing a failed attempt. With several agents sharing a server, how
+can we give each search more opportunities to learn from execution before
+its deadline?
+
+We built \textbf{Sharedsandbox}, a single-node execution pool for AIRA
+Dojo~\cite{aira}. The pool lets independent searches share GPUs without
+changing how agents generate or revise code. Our scheduler combines brief
+summaries of candidate code with historical memory profiles and live device
+measurements. A language model uses this information to choose which
+candidates to start together and where to run them. The pool checks each
+proposal against CPU, memory, and concurrency limits before launching jobs.
+
+We evaluate scheduling both on fixed batches of programs and in live
+searches, where each result can change what runs next. Across 16 concurrent
+searches on two RTX 4090 GPUs, a fixed limit of eight slots per GPU yielded
+37 valid nodes: candidates that passed submission checks and received a
+metric without a reported error. With the same hardware and time budget,
+our scheduler produced
+45 nodes in the first trial and 40 in a repeat, gains of 21.6\% and 8.1\%,
+respectively. In the repeat, both policies recorded 67 successful executions,
+yet the searches obtained three more valid nodes with our scheduler.

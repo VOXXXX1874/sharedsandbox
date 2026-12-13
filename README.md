@@ -162,3 +162,19 @@ bash scripts/run_window.sh "$LABEL" "$EXPERIMENT/workload/manifest.json" "$EXPER
 
 **手动复现。** 按[实验生命周期](docs/experiments/EXPERIMENT_LIFECYCLE.md)分阶段申请 GPU、启动模型服务与执行池、提交任务、评分并清理资源。
 硬件操作见 [PRO 6000](docs/experiments/PRO6000_EXPERIMENT.md) 与 [RTX 3090](docs/experiments/RTX3090_DEMO.md)。
+
+## 期末报告
+
+在 [main.tex](docs/mlsys_proj_finalreport/main.tex) 修改标题、作者、摘要和章节顺序。正文按章节放在 `sections/`；新增章节时在主文件加入 `\input{sections/文件名}`（不含 `.tex`）。图片放在 `figures/`，单栏图用 `\includegraphics[width=\linewidth]{plot.pdf}`。文献写入 `references.bib`，正文用 `\cite{key}` 引用。
+
+使用含 pdfLaTeX、BibTeX 和 latexmk 的完整 TeX Live 或 MacTeX，从仓库根目录执行：
+
+```bash
+mkdir -p runtime/report
+cd docs/mlsys_proj_finalreport
+latexmk -pdf -halt-on-error -outdir=../../runtime/report main.tex
+```
+
+预览仓库根目录下的 `runtime/report/main.pdf`。在上面的命令中加 `-pvc` 可在保存后自动重编译，按 Ctrl+C 停止。提交前检查日志中的未解析引用和排版溢出。
+
+课程要求采用 ACM SIGPLAN 双栏格式：US Letter 纸，居中 7 × 9 英寸版心，栏距 8 mm，正文 10 pt、行距 12 pt。正文连同图表最多 8 页，参考文献另计。提交 PDF 前检查页码、引用链接和灰度打印下的图表可读性。

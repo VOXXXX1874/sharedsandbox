@@ -1,0 +1,27 @@
+\section{Background and Motivation}
+
+\paragraph{The search loop.}
+MLE-bench evaluates agents on end-to-end machine learning tasks~\cite{mlebench}.
+In AIRA Dojo, a search builds a tree of candidate programs~\cite{aira}.
+An agent can branch from an earlier solution, for example by changing its
+features or training procedure. In our setup, each search executes one
+candidate at a time, but independent searches submit work as soon as it is
+ready. A scheduler therefore sees a changing queue, and a decision about
+one program can affect when its descendants enter that queue.
+
+\paragraph{When sharing helps.}
+Consider our fixed batch of six CPU-heavy Jigsaw programs and six
+GPU-heavy Cactus programs. With six execution slots, placing all Jigsaw
+programs first fills every slot before a single Cactus program can start.
+Interleaving the two groups lets three Cactus programs begin alongside
+three Jigsaw programs without adding a slot. The same concurrency limit
+can thus leave a GPU idle or put it to work, depending on the mix.
+
+\paragraph{From a known batch to live search.}
+Interleaving assumes that we know the workload in advance. A newly
+generated program may have no execution history and may shift from CPU
+preprocessing to GPU training. Two programs whose peak memory demands
+would exceed device capacity together may still fit if those peaks occur
+at different times. This motivates estimating how their demands will
+overlap using evidence available at submission time, without first running
+each new candidate in isolation.

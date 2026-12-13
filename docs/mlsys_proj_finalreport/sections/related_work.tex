@@ -1,0 +1,7 @@
+\section{Related Work}
+
+\textbf{MLE search and scheduling.} AIRA Dojo studies how search policies and solution-modification operators affect MLE performance~\cite{aira}. ASHA allocates training budgets using intermediate results~\cite{asha}. Gandiva uses repetitive training iterations for GPU time-sharing and placement~\cite{gandiva}; Salus enables fast switching and memory sharing~\cite{salus}. AntMan coordinates training frameworks and scheduling for GPU sharing~\cite{antman}, while Pollux jointly adjusts resources and training configurations~\cite{pollux}. Gavel accounts for performance differences across accelerators~\cite{gavel}. Our setting involves arbitrary candidate programs arriving during ongoing search, with limited opportunities for isolated profiling and no common training interface.
+
+\textbf{Workload-aware resource control.} AgentCgroup studies coding-agent workloads and uses declared resource needs to guide CPU/memory control~\cite{agentcgroup}. Our system coordinates GPU, CPU, and I/O resources across MLE candidates, using execution records to improve demand estimates and sharing decisions.
+
+\textbf{Resource sharing.} Linux cgroups control CPU bandwidth, memory, and block I/O~\cite{cgroup}. Ray supports logical fractional GPU allocations~\cite{ray}. NVIDIA MPS supports multiple processes sharing a GPU~\cite{mps}, and MIG provides hardware partitions on supported GPUs~\cite{mig}. Our scheduler operates in user space through existing OS and driver interfaces, using cgroups, process admission, and MPS to manage a shared resource pool.
