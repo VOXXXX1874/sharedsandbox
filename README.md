@@ -151,18 +151,14 @@ bash scripts/run_window.sh "$LABEL" "$EXPERIMENT/workload/manifest.json" "$EXPER
 
 ### 4.5 手动实验与结果
 
-申请 GPU、模型服务、执行池、任务提交、评分和清理均由使用者分阶段控制，见
-[实验生命周期](docs/experiments/EXPERIMENT_LIFECYCLE.md)。硬件操作分别见
-[PRO 6000](docs/experiments/PRO6000_EXPERIMENT.md) 与 [RTX 3090](docs/experiments/RTX3090_DEMO.md)。
-实验矩阵、复现参数和结果分析分别保留在 [Blackwell 报告](docs/findings/FIXED_WORKLOAD_SCHEDULING.md)
-与 [3090 报告](docs/findings/RTX3090_SCHEDULING.md)，不再提供一键配对编排入口。
+**[期末自然混合搜索报告](docs/findings/FINAL_NATURAL_SEARCH.md)：激进 agent 在两次同配置实验中都比固定八槽产生了更多有效搜索节点。**
+在相同 GPU 预算和搜索时限下，固定八槽得到 37 个有效节点，`compact_aggressive` 首次测试得到 45 个（+21.6%），复验得到 40 个（+8.1%）。
+复验与基线同样有 16 路搜索全部找到解、67 次候选执行成功。两次实验的平均候选并发都低于基线，提升体现在搜索产出，而非并发数或成功执行数。
 
-期末真实 Dojo 并发搜索已完成 20 窗口、80 个搜索、240 次候选执行；三类负载、固定 4 槽强基线、
-互补组第二 seed 及时间—质量权衡见 [真实搜索报告](docs/findings/REAL_SEARCH_SCHEDULING.md)。
-扩展的三小时互补组对照完成 48 个搜索、536 次候选执行，结果与质量异常见
-[长窗口报告](docs/findings/LONG_COMPLEMENT_SEARCH.md)；仍未证明 agent 优于固定 4 槽强基线。
-八槽上限的三类自然负载扩展完成六个三小时级窗口、96 个搜索，结果与删失、CPU 绑定差异见
-[八槽自然负载报告](docs/findings/LONG_NATURAL_SEARCH.md)；agent 能超过四并发，但未表现出相对固定 8 槽的稳定优势。
+**中间探索。** [Blackwell](docs/findings/FIXED_WORKLOAD_SCHEDULING.md) 和 [RTX 3090](docs/findings/RTX3090_SCHEDULING.md) 的固定负载实验显示，混合任务有共置互补的空间。
+转向[真实搜索](docs/findings/REAL_SEARCH_SCHEDULING.md)和[长窗口对照](docs/findings/LONG_COMPLEMENT_SEARCH.md)后，旧 agent 未能稳定超过固定规则。
+[八槽自然负载实验](docs/findings/LONG_NATURAL_SEARCH.md)进一步发现，旧 agent 与固定规则的峰值并发同为 8，自然混合下的平均并发却只有 4.43 对 5.92。
+这一差距促使我们尝试更积极的批量准入，并用候选摘要降低调度开销。路线选择见[期末实验计划](docs/plan/FINAL_NATURAL_SEARCH.md)。
 
-**主要结论：饱和的纯 GPU 负载继续共置收益有限，混合负载有互补空间；已知类别的交错基线可接近或优于 agent，
-明确容量语义能修正部分 agent 行为，但尚未证明 agent 相对强规则的稳定优势。**
+**手动复现。** 按[实验生命周期](docs/experiments/EXPERIMENT_LIFECYCLE.md)分阶段申请 GPU、启动模型服务与执行池、提交任务、评分并清理资源。
+硬件操作见 [PRO 6000](docs/experiments/PRO6000_EXPERIMENT.md) 与 [RTX 3090](docs/experiments/RTX3090_DEMO.md)。
