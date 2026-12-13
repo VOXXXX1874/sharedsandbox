@@ -1,0 +1,90 @@
+\documentclass[tikz,border=3pt]{standalone}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usetikzlibrary{arrows.meta,positioning,calc}
+
+\begin{document}
+\begin{tikzpicture}[
+  font=\footnotesize,
+  >=Stealth,
+  nodebox/.style={draw=black!85, rounded corners=2pt, line width=0.7pt, fill=white, align=center, inner sep=3.5pt},
+  subbox/.style={draw=black!75, rounded corners=1.5pt, line width=0.6pt, fill=black!4, align=center, inner sep=3pt},
+  laneb/.style={draw=black!80, rounded corners=1.5pt, line width=0.65pt, fill=black!8, align=center, inner sep=3pt},
+  gpub/.style={draw=black!85, rounded corners=1.5pt, line width=0.65pt, fill=white, align=center, inner sep=2.5pt},
+  pill/.style={draw=black!65, rounded corners=1pt, line width=0.45pt, fill=black!10, font=\scriptsize, inner sep=1.8pt},
+  host/.style={draw=black!55, dashed, rounded corners=3pt, line width=0.75pt, fill=black!2},
+  arr/.style={->, line width=0.7pt, draw=black!85},
+  darr/.style={<->, line width=0.7pt, draw=black!85},
+  lbl/.style={font=\scriptsize, text=black!85, align=center}
+]
+
+% --- 1. Top Host Container: Execution Server ---
+\draw[host] (0.0, 2.58) rectangle (18.75, 6.58);
+\node[font=\footnotesize\bfseries, anchor=north west, text=black!90] at (0.20, 6.50) {Execution Server (2$\times$ RTX 4090, 12 logical CPUs)};
+
+% Left: 16 AIRA Dojo Search Clients
+\node[nodebox, minimum width=3.55cm, minimum height=2.92cm, fill=white] (searches) at (2.02, 4.55) {};
+\node[font=\footnotesize\bfseries, anchor=north] at ($(searches.north)+(0,-0.12)$) {16 AIRA Dojo Searches};
+\node[subbox, fill=black!3, minimum width=3.10cm, font=\scriptsize] at (2.02, 4.78) {Client step (1 CPU)\\Cactus / Jigsaw searches};
+\node[subbox, fill=black!7, minimum width=3.10cm, font=\scriptsize] at (2.02, 3.68) {\texttt{PoolInterpreter}\\submit candidate \& wait};
+
+% Pool Service inner container
+\draw[draw=black!70, rounded corners=2pt, line width=0.65pt, fill=white] (5.80, 3.10) rectangle (12.75, 6.02);
+\node[font=\scriptsize\bfseries, anchor=north west, text=black!85] at (5.94, 5.93) {Sharedsandbox Pool Service (HTTPS + \texttt{flock})};
+
+\node[subbox, minimum width=2.90cm, minimum height=0.92cm] (ledger) at (7.40, 5.08) {\textbf{SQLite Ledger}\\queue, leases, caps};
+\node[subbox, minimum width=2.95cm, minimum height=0.92cm] (guard) at (11.05, 5.08) {\textbf{Admission Guard}\\caps, CPUs, mem, OOM};
+\node[subbox, minimum width=2.90cm, minimum height=0.88cm] (telem) at (7.40, 3.68) {\textbf{1\,Hz Telemetry}\\{\scriptsize\texttt{nvidia-smi} + \texttt{/proc}}};
+\node[subbox, minimum width=2.95cm, minimum height=0.88cm] (ctrl) at (11.05, 3.68) {\textbf{Async Controller}\\AST + offline priors};
+
+% GPU Workers on right inside Execution Server
+\node[gpub, minimum width=4.45cm, minimum height=1.10cm] (gpu0) at (16.28, 5.45) {};
+\node[font=\scriptsize\bfseries, anchor=north west] at ($(gpu0.north west)+(0.10,-0.05)$) {GPU 0 (RTX 4090)};
+\node[pill] at (14.90, 5.20) {Singularity};
+\node[pill] at (16.30, 5.20) {Singularity};
+\node[pill] at (17.65, 5.20) {\ldots};
+
+\node[gpub, minimum width=4.45cm, minimum height=1.10cm] (gpu1) at (16.28, 4.08) {};
+\node[font=\scriptsize\bfseries, anchor=north west] at ($(gpu1.north west)+(0.10,-0.05)$) {GPU 1 (RTX 4090)};
+\node[pill] at (14.90, 3.83) {Singularity};
+\node[pill] at (16.30, 3.83) {Singularity};
+\node[pill] at (17.65, 3.83) {\ldots};
+
+\node[font=\scriptsize, text=black!75, align=center] at (16.28, 3.22) {Detached workers: 1 CPU pinned,\\subreaper cleanup \& archive};
+
+% --- 2. Bottom Host Container: Inference Node ---
+\draw[host] (0.0, 0.0) rectangle (12.85, 1.80);
+\node[font=\footnotesize\bfseries, anchor=south, text=black!90] at (6.42, 0.07) {Inference Node (2$\times$ RTX 3090, Shared Engine + Semaphore Proxy)};
+
+\node[laneb, minimum width=3.00cm, minimum height=0.92cm] (genlane) at (2.02, 1.12) {\textbf{Gen Lanes}\\max 7 requests};
+\node[nodebox, minimum width=4.65cm, minimum height=0.92cm, fill=white] (vllm) at (6.52, 1.12) {\textbf{Single vLLM Engine (TP=2)}\\{\scriptsize Qwen3.8-27B-AWQ-BF16-INT4}};
+\node[laneb, minimum width=2.95cm, minimum height=0.92cm] (schedlane) at (11.05, 1.12) {\textbf{Sched Lane}\\max 1 request};
+
+% --- 3. Arrows ---
+\draw[darr] (searches.east |- ledger.west) -- (ledger.west);
+\node[lbl] at (4.78, 5.48) {local HTTPS\\submit / result};
+
+\draw[arr] (ledger.east) -- (guard.west);
+\draw[arr] (ctrl.north) -- node[right=2pt, lbl] {\scriptsize propose} (guard.south);
+\draw[arr] (telem.east) -- (ctrl.west);
+\draw[arr] (telem.north) -- (ledger.south);
+
+\draw[arr] (guard.east) -- ++(0.60,0) |- (gpu0.west);
+\draw[arr] ($(guard.east)+(0.60,0)$) |- (gpu1.west);
+\node[lbl, fill=black!2, inner sep=1.5pt] at (13.40, 5.68) {lease};
+\node[lbl, fill=black!2, inner sep=1.5pt] at (13.38, 4.44) {launch};
+
+\draw[arr, dashed, draw=black!65] (16.28, 2.86) -- (16.28, 2.75) -- (7.40, 2.75) -- (telem.south);
+\node[font=\scriptsize, text=black!70, fill=black!2, inner sep=1.5pt] at (13.75, 2.75) {1\,Hz telemetry \& receipts};
+
+\draw[darr] (searches.south) -- (genlane.north);
+\node[lbl, anchor=west] at (2.12, 2.18) {code gen\\(HTTP)};
+
+\draw[darr] (genlane.east) -- (vllm.west);
+\draw[darr] (vllm.east) -- (schedlane.west);
+
+\draw[darr] (ctrl.south) -- (schedlane.north);
+\node[lbl, anchor=west] at (11.15, 2.18) {snapshot /\\JSON action};
+
+\end{tikzpicture}
+\end{document}

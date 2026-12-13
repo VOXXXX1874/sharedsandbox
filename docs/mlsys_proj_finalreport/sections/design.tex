@@ -1,1 +1,55 @@
 \section{System Design}
+\label{sec:design}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{architecture.pdf}
+  \caption{Deployment architecture of Sharedsandbox. Up to 16 AIRA Dojo searches run as lightweight client processes on the execution server, submitting candidate programs over local HTTPS to a single-node execution pool on two RTX~4090 GPUs (12 logical CPUs). A separate two-RTX-3090 inference node serves one shared vLLM engine behind a semaphore proxy providing 7 generation lanes and 1 scheduling lane.}
+  \label{fig:arch}
+\end{figure*}
+
+Sharedsandbox lets multiple AIRA Dojo searches run their candidate training programs in a single-node shared execution pool (Figure~\ref{fig:arch}). Normally, each search generates a candidate program and runs it locally on its own GPU. With Sharedsandbox, every search keeps generating code and exploring solutions as before; instead of running code locally, the search client sends the complete program over local HTTPS to the pool and waits for the result. The pool runs on one execution server (two RTX~4090 GPUs and 12 logical CPUs in our deployment, alongside the lightweight search clients) and decides when and on which GPU each waiting program starts so different searches can share a GPU. Meanwhile, a single language-model server on a separate inference node (two RTX~3090 GPUs) handles two jobs at once: generating new candidate code for the searches and advising the pool on which waiting programs to admit.
+
+Three practical rules shape this design. First, searches should not need to change: apart from queue wait time, each search submits the same program it would run locally and receives the same execution result. Second, the language model only suggests, and fixed code decides: the model proposes per-GPU concurrency limits and which attempts to launch, while deterministic checks on GPU capacity, dedicated CPUs, and memory headroom decide what actually runs. Third, scheduling must stay lightweight: because it shares the language-model server with code generation, scheduling must use minimal inference capacity and avoid stalling behind generation traffic.
+
+\subsection{Execution Pool and Leases}
+\label{sec:pool}
+
+Each search registers with the pool's SQLite ledger and submits candidate programs---plus an initial data-preview script---as queued attempts. Each active attempt holds a \emph{lease} pairing one GPU execution slot with dedicated logical CPUs ($c=1$ in our deployment); a GPU's \emph{capacity} caps its active leases, including CPU-only candidates so one limit bounds colocated load. Different searches colocate in separate containers rather than a shared Python interpreter, while attempts from one search stay serial. Because the pool Slurm step requests 11 CPUs (1 CPU reserved for search clients, 12 logical CPUs visible to pool affinity) across two GPUs capped at 8 leases each (16 slots), free CPUs can constrain concurrency before GPU slots fill.
+
+Each admitted lease spawns a detached worker supervisor that pins CPU affinity, enables Linux child-subreaper tracking so grandchildren cannot escape cleanup, and enforces attempt timeouts and search deadlines. On exit, timeout, or cancellation, the supervisor terminates all descendants (\texttt{SIGTERM}, then \texttt{SIGKILL}), confirms no child processes remain, archives outputs on success, and writes a completion receipt. Only after confirmed cleanup does the ledger record the outcome and release the lease. Failed cleanup or an unowned GPU compute process detected by periodic telemetry quarantines that GPU and halts new admissions until resolved.
+
+\subsection{Asynchronous Model-Driven Admission}
+\label{sec:admission}
+
+In LLM-scheduled mode, one background thread queries the language model asynchronously so active attempts, timeouts, and cleanup never block on inference. When the queue is non-empty, no call is in flight, and the post-decision cooldown has elapsed, the controller builds a bounded JSON snapshot: up to 24 queued attempts, all active leases (elapsed duration, memory reservations, and live GPU and host memory), the 6 most recently completed attempts, GPU telemetry, host RAM, and free CPUs. At temperature~0 with thinking disabled and strict JSON-schema decoding, the model returns per-GPU capacities (clamped to $[0, 8]$ so it can throttle a busy GPU without evicting active leases), an ordered admission list (execution ID, target GPU, and estimated GPU and host memory in MiB), a 0--60~s wait, and a short rationale.
+
+After applying an action, the controller waits at least the greater of a minimum cooldown (1~s in our final deployment; 10~s default) and the requested wait. On timeout, error, or invalid JSON, nothing is admitted and the controller retries after the cooldown while active leases continue undisturbed. Because each model call takes tens of seconds, slots freed mid-call wait for the next decision, unlike the fixed-capacity baseline (fixed-8), which refills slots immediately in FIFO order without memory checks. To counter model conservatism under peak-based reasoning, our final prompt directs the model to batch admissions to fill safe slots, keep requested waits at zero when safe work exists, and size GPU reservations for expected near-term overlap rather than summing individual peaks.
+
+\subsection{Compact Workload Summaries and Historical Priors}
+\label{sec:summaries}
+
+Sending truncated raw code for every queued candidate swells prompt size with queue depth and GPU count, inflating latency and risking context-window overflow. Instead, the pool parses each candidate's Python AST once (cached) into five fields: imported frameworks (from 14 tracked libraries including PyTorch, scikit-learn, XGBoost, LightGBM, CatBoost, Transformers, and timm), up to 6 model-constructor names, GPU and precision cues (e.g., \texttt{cuda}, \texttt{gpu}, \texttt{float16}, \texttt{bfloat16}), literal hyperparameters (\texttt{batch\_size}, \texttt{epochs}, \texttt{n\_estimators}, \texttt{n\_jobs}), and matched phase tags (loading, transformation, training, prediction, writing).
+
+Each summary is enriched with offline group medians pre-collected from earlier successful colocated RTX~4090 attempts, matched by task and imported frameworks and falling back to task alone with fewer than 5 samples (or \texttt{null} for unseen tasks). This prior supplies median peak VRAM, median peak host RAM, median lease duration, and a time-normalized four-quarter curve reporting median MiB per quarter of a historical lease. Paired with each active lease's elapsed duration, it provides a rough timeline prior for staggered peaks; both the prompt and observation payload flag these values as uncertain group priors rather than candidate measurements or utilization curves, with \texttt{null} meaning unknown.
+
+\subsection{Deterministic Admission Guard and OOM Recovery}
+\label{sec:guard}
+
+Before launching any attempt, the admission guard validates the action JSON, applies capacity updates first, and checks admissions sequentially so a batch can be partially accepted and each accepted lease immediately counts toward later items. Admitting an attempt on GPU~$g$ requires telemetry at most 5~s old, free GPU capacity, a free dedicated CPU, no other active lease for the same search, and three memory bounds. For VRAM, the guard checks
+\begin{equation*}
+\begin{aligned}
+M_{\text{used}}(g) &+ \sum_{j \in \mathcal{A}(g)} \max\!\bigl(0,\, R^{\text{gpu}}_j - m^{\text{gpu}}_j\bigr) \\
+&+ R^{\text{gpu}}_{\text{new}} + H_{\text{gpu}} \le M_{\text{total}}(g),
+\end{aligned}
+\end{equation*}
+where $M_{\text{used}}(g)$ and $M_{\text{total}}(g)$ are live used and total VRAM, $\mathcal{A}(g)$ is the active lease set on GPU~$g$, $R^{\text{gpu}}_j$ and $m^{\text{gpu}}_j$ are lease~$j$'s reserved and sampled VRAM, $R^{\text{gpu}}_{\text{new}} \ge 1{,}024\text{ MiB}$ is the new reservation (covering container and CUDA context overhead even for CPU-only jobs), and $H_{\text{gpu}} = 8{,}192\text{ MiB}$ is safety headroom against concurrent allocation spikes.
+
+Two host-RAM checks enforce a 32,768~MiB pool budget (RSS plus reservations) and keep at least 4,096~MiB of system \texttt{MemAvailable} (128~MiB minimum host reservation). Because $R^{\text{gpu}}_j$ stays fixed after admission, $\max(0, R^{\text{gpu}}_j - m^{\text{gpu}}_j)$ prevents double-booking during startup ramp-up while relying on the model to set smaller $R^{\text{gpu}}_{\text{new}}$ when phases stagger. Reservations are ledger accounting from model estimates rather than OS memory limits: the guard enforces arithmetic consistency against live telemetry and headroom, not estimate accuracy, so underestimation or host-RAM spikes can still trigger OOM.
+
+OOM recovery differs by policy. Without memory checks, fixed-8 permanently drops a GPU's capacity to~1 after a recognized CUDA OOM with confirmed cleanup (without evicting neighbors) to avoid repeated OOMs, and the client adapter retries once. In LLM-scheduled mode, capacity stays adjustable and the single retry is tagged as an OOM retry. On retry admission, the guard enforces two hard rules: the target GPU must have zero active leases, and no other attempt may be batched onto it in the same decision. The prompt advises setting capacity to~1 while the retry runs, though blocking later decisions from colocating onto it relies on that prompt guidance rather than a persistent guard lock, and retries still pass the normal headroom check.
+
+\subsection{Sharing One Model Engine}
+\label{sec:sharing}
+
+Adding dedicated scheduler GPUs would expand the hardware budget, whereas one undifferentiated queue lets code-generation bursts delay scheduling. Sharedsandbox therefore places a lightweight HTTP semaphore proxy in front of one vLLM engine on the inference node, exposing up to 7 concurrent \texttt{POST} generation lanes and 1 dedicated scheduling lane. This keeps scheduling calls from waiting behind saturated generation lanes at the proxy without extra GPUs, though both lanes still share GPU compute, KV cache, and memory bandwidth inside vLLM.
